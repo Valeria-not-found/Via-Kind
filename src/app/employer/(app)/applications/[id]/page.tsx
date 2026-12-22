@@ -19,18 +19,18 @@ export const metadata = { title: "Application" };
 export default async function ApplicationDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await requireEmployer();
-  let app = getApplication(id);
+  let app = await getApplication(id);
   if (!app || app.company_id !== user.companyId) notFound();
-  markViewed(app.id, user.companyId, user.id);
-  app = getApplication(id)!;
-  const c = getFullCandidate(app.candidate_id);
+  await markViewed(app.id, user.companyId, user.id);
+  app = (await getApplication(id))!;
+  const c = await getFullCandidate(app.candidate_id);
   if (!c) notFound();
-  const company = getCompany(user.companyId)!;
-  const shared = new Set(getSharedSections(app.id));
+  const company = (await getCompany(user.companyId))!;
+  const shared = new Set(await getSharedSections(app.id));
   const withdrawn = app.status === "withdrawn";
-  if (!withdrawn) logAccess(user.id, company.id, c.profile.id, "viewed_application");
-  const history = getStatusHistory(app.id);
-  const match = withdrawn ? null : matchWithCandidate(c, company.id, app.job_id);
+  if (!withdrawn) await logAccess(user.id, company.id, c.profile.id, "viewed_application");
+  const history = await getStatusHistory(app.id);
+  const match = withdrawn ? null : await matchWithCandidate(c, company.id, app.job_id);
   const final = withdrawn || app.status === "accepted";
 
   return (

@@ -10,8 +10,8 @@ export const metadata = { title: "Settings" };
 export default async function CandidateSettings({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
   const { saved } = await searchParams;
   const user = await requireCandidate();
-  const p = getCandidateRow(user.candidateId)!;
-  const offers = getDb().all<{ company_id: string; name: string }>(
+  const p = (await getCandidateRow(user.candidateId))!;
+  const offers = await getDb().all<{ company_id: string; name: string }>(
     "SELECT DISTINCT c.id AS company_id, c.name FROM applications a JOIN jobs j ON j.id = a.job_id JOIN companies c ON c.id = j.company_id WHERE a.candidate_id = ? AND a.status IN ('accepted','offer_received')",
     user.candidateId,
   );

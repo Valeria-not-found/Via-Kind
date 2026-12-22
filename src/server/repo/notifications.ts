@@ -31,20 +31,20 @@ export interface NotificationRow { id: string; type: NotificationType; title: st
  * `channel` is stored so email/push delivery can be added later by a worker
  * that reads undelivered rows (see docs/INTEGRATIONS.md).
  */
-export function notify(userId: string, type: NotificationType, title: string, body: string | null, link: string | null) {
+export async function notify(userId: string, type: NotificationType, title: string, body: string | null, link: string | null) {
   const db = getDb();
   const col = PREF_COLUMN[type];
   if (col) {
-    const pref = db.get<Record<string, number>>(`SELECT ${col} AS v FROM account_settings WHERE user_id = ?`, userId);
+    const pref = await db.get<Record<string, number>>(`SELECT ${col} AS v FROM account_settings WHERE user_id = ?`, userId);
     if (pref && pref.v === 0) return;
   }
-  db.run("INSERT INTO notifications (id,user_id,type,title,body,link,created_at) VALUES (?,?,?,?,?,?,?)", id(), userId, type, title, body, link, now());
+  await db.run("INSERT INTO notifications (id,user_id,type,title,body,link,created_at) VALUES (?,?,?,?,?,?,?)", id(), userId, type, title, body, link, now());
 }
 
-export function listNotifications(userId: string, limit = 50): NotificationRow[] {
-  return getDb().all<NotificationRow>("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT ?", userId, limit);
+export async function listNotifications(userId: string, limit = 50): Promise<NotificationRow[]> {
+  return await getDb().all<NotificationRow>("SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT ?", userId, limit);
 }
 
-export function unreadNotificationCount(userId: string): number {
-  return getDb().get<{ n: number }>("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL", userId)?.n ?? 0;
+export async function unreadNotificationCount(userId: string): Promise<number> {
+  return (await getDb().get<{ n: number }>("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND read_at IS NULL", userId))?.n ?? 0;
 }

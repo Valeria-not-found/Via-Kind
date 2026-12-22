@@ -16,8 +16,8 @@ export function SettingsCard({ title, description, children, id }: { title: stri
   );
 }
 
-export function AccountSettings({ user, saved }: { user: SessionUser; saved?: string }) {
-  const s = getDb().get<{ notify_messages: number; notify_applications: number; notify_recommendations: number; notify_checkins: number }>(
+export async function AccountSettings({ user, saved }: { user: SessionUser; saved?: string }) {
+  const s = await getDb().get<{ notify_messages: number; notify_applications: number; notify_recommendations: number; notify_checkins: number }>(
     "SELECT * FROM account_settings WHERE user_id = ?",
     user.id,
   ) ?? { notify_messages: 1, notify_applications: 1, notify_recommendations: 1, notify_checkins: 1 };

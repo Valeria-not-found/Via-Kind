@@ -14,11 +14,11 @@ type SP = { job?: string; type?: string; saved?: string; arrangement?: string; q
 export default async function CandidatesPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const user = await requireEmployer();
-  const company = getCompany(user.companyId)!;
-  const jobs = listJobs(company.id, { includeDraft: true });
+  const company = (await getCompany(user.companyId))!;
+  const jobs = await listJobs(company.id, { includeDraft: true });
   const job = jobs.find((j) => j.id === sp.job) ?? null;
-  const all = candidateMatchesForCompany(company.id, job?.id ?? null);
-  const saved = new Set(getDb().all<{ candidate_id: string }>("SELECT candidate_id FROM saved_candidates WHERE company_id = ?", company.id).map((r) => r.candidate_id));
+  const all = await candidateMatchesForCompany(company.id, job?.id ?? null);
+  const saved = new Set((await getDb().all<{ candidate_id: string }>("SELECT candidate_id FROM saved_candidates WHERE company_id = ?", company.id)).map((r) => r.candidate_id));
   const cats = categoriseCandidates(all);
   const type = sp.type ?? "all";
   let list: CandidateMatch[] = type === "direct" ? cats.direct : type === "complementary" ? cats.complementary : type === "development" ? cats.development : [...all].sort((a, b) => a.candidate.profile.full_name.localeCompare(b.candidate.profile.full_name));

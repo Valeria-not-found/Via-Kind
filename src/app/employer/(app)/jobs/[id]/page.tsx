@@ -16,21 +16,21 @@ import { formatRelative, formatSalary } from "@/lib/format";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return { title: getJob(id)?.title ?? "Role" };
+  return { title: (await getJob(id))?.title ?? "Role" };
 }
 
 export default async function JobDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ created?: string; saved?: string }> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const user = await requireEmployer();
-  const j = getJob(id);
+  const j = await getJob(id);
   if (!j || j.company_id !== user.companyId) notFound();
-  const company = getCompany(user.companyId)!;
-  const reqs = getRequirements(j.id);
-  const overrides = Object.entries(loadPreferences("job", j.id)).filter(([, p]) => p?.value != null);
-  const opps = getJobOpportunities(j.id);
-  const apps = listApplicationsForCompany(company.id, j.id);
-  const cats = categoriseCandidates(candidateMatchesForCompany(company.id, j.id));
-  const saved = new Set(getDb().all<{ candidate_id: string }>("SELECT candidate_id FROM saved_candidates WHERE company_id = ?", company.id).map((r) => r.candidate_id));
+  const company = (await getCompany(user.companyId))!;
+  const reqs = await getRequirements(j.id);
+  const overrides = Object.entries(await loadPreferences("job", j.id)).filter(([, p]) => p?.value != null);
+  const opps = await getJobOpportunities(j.id);
+  const apps = await listApplicationsForCompany(company.id, j.id);
+  const cats = categoriseCandidates(await candidateMatchesForCompany(company.id, j.id));
+  const saved = new Set((await getDb().all<{ candidate_id: string }>("SELECT candidate_id FROM saved_candidates WHERE company_id = ?", company.id)).map((r) => r.candidate_id));
   const ex = (x: CandidateMatch) => explainMatch(x.match, { perspective: "employer", candidateName: x.candidate.profile.full_name, companyName: company.name, jobTitle: j.title });
 
   return (

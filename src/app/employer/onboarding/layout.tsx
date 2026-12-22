@@ -7,7 +7,7 @@ import { EMPLOYER_STEPS } from "@/content/onboarding";
 
 export default async function EmployerOnboardingLayout({ children }: { children: React.ReactNode }) {
   const user = await requireEmployer();
-  const c = getCompany(user.companyId)!;
+  const c = (await getCompany(user.companyId))!;
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b border-line bg-ivory/90 backdrop-blur-md">

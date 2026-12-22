@@ -8,14 +8,16 @@ KINDVA is a two-sided recruitment and professional-matching prototype. Candidate
 
 ## Run it
 
-Requirements: **Node.js 22.5 or newer** (the prototype uses the built-in `node:sqlite` module).
+Requirements: **Node.js 20.9 or newer**.
 
 ```bash
 npm install
 npm run dev          # http://localhost:3000
 ```
 
-No external services or API keys are needed. On the first request, a SQLite database is created at `data/kindva.db` and filled with realistic demo data.
+No external services or API keys are needed. On the first request, a local PostgreSQL database ([PGlite](https://pglite.dev), which runs inside the app) is created in `data/pglite` and filled with realistic demo data.
+
+To use **Supabase** (or any PostgreSQL) instead, set `DATABASE_URL`. Step-by-step guide: [docs/SUPABASE.md](docs/SUPABASE.md).
 
 | Command | What it does |
 | --- | --- |
@@ -24,7 +26,8 @@ No external services or API keys are needed. On the first request, a SQLite data
 | `npm run db:reset` | Delete the local database; it is re-seeded on the next request |
 | `npm test` | Unit tests (matching engine, demo scenarios) |
 | `npm run test:e2e` | Playwright end-to-end tests for Journeys A–F (starts its own server on port 3100 with a separate database; stop `npm run dev` first, since Next.js allows one dev server per folder) |
-| `npm run test:rls` | Applies the Supabase migration to an in-memory Postgres and checks the row-level security rules |
+| `npm run db:migration` | Regenerates `supabase/migrations/0001_init.sql` from the schema (a unit test fails if you forget) |
+| `npm run test:rls` | Checks the row-level security policies planned for the Supabase Auth phase (`supabase/future/`) |
 | `npm run typecheck` / `npm run lint` | TypeScript and ESLint |
 
 ## Demo accounts
@@ -64,7 +67,7 @@ More detail:
   - **Message attachments** store only metadata (name, type, size), after type and size validation.
   - **Emails** go to the demo outbox.
   - **Feed visuals** are designed compositions, not photos or videos.
-- **Storage:** SQLite through `node:sqlite`, which Node still marks as experimental. That is fine for a single-instance demo but not for production. A Postgres/Supabase schema with row-level security is in `supabase/migrations/0001_init.sql`. It is tested against an in-memory Postgres (PGlite), **not** against a live Supabase project, and the app does not use it yet.
+- **Storage:** PostgreSQL everywhere: PGlite locally, Supabase or any Postgres 15+ in production via `DATABASE_URL`. The full test suite passes on both PGlite and a real PostgreSQL 16 server, but it has **not** been run against a live Supabase project yet. Sign-in is still KINDVA's own; moving it to Supabase Auth (with the row-level security policies in `supabase/future/`) is the next step.
 - **Partial:** sign-in, registration and password reset are rate-limited, but only in memory for a single process.
 - **Not built:** distributed rate limiting, CSRF tokens beyond Next.js Server Action origin checks, background jobs (such as enforcing retention periods automatically), real push or email delivery.
 - **Language:** English only. Text is centralised for translation, but no second language ships yet.

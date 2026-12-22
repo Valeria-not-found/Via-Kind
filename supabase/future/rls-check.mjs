@@ -1,4 +1,4 @@
-// Applies supabase/migrations/0001_init.sql to an in-memory Postgres (PGlite)
+// Applies supabase/future/supabase-auth-rls.sql to an in-memory Postgres (PGlite)
 // with a stubbed Supabase auth schema, then checks the RLS rules as different users.
 // Run: npm run test:rls
 import { PGlite } from "@electric-sql/pglite";
@@ -13,7 +13,7 @@ await db.exec(`
   grant usage on schema public, auth to anon, authenticated;
   alter default privileges in schema public grant all on tables to authenticated;
 `);
-await db.exec(fs.readFileSync(process.argv[2] ?? new URL("../migrations/0001_init.sql", import.meta.url), "utf8"));
+await db.exec(fs.readFileSync(process.argv[2] ?? new URL("./supabase-auth-rls.sql", import.meta.url), "utf8"));
 await db.exec(`grant select, insert, update, delete on all tables in schema public to authenticated;`);
 const C = "00000000-0000-0000-0000-00000000000c", E = "00000000-0000-0000-0000-00000000000e", O = "00000000-0000-0000-0000-00000000000f";
 const CP = "10000000-0000-0000-0000-000000000001", CO = "20000000-0000-0000-0000-000000000001", CO2 = "20000000-0000-0000-0000-000000000002", J = "30000000-0000-0000-0000-000000000001";

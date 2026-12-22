@@ -14,20 +14,20 @@ import { formatDate, formatSalary } from "@/lib/format";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  return { title: getJob(id)?.title ?? "Role" };
+  return { title: (await getJob(id))?.title ?? "Role" };
 }
 
 export default async function CandidateJobPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await requireCandidate();
-  const j = getJob(id);
-  const app = j && getDb().get<{ id: string; status: string }>("SELECT id, status FROM applications WHERE job_id = ? AND candidate_id = ?", j.id, user.candidateId);
+  const j = await getJob(id);
+  const app = j && await getDb().get<{ id: string; status: string }>("SELECT id, status FROM applications WHERE job_id = ? AND candidate_id = ?", j.id, user.candidateId);
   if (!j || (j.status !== "open" && !app)) notFound();
-  const co = getCompany(j.company_id)!;
+  const co = (await getCompany(j.company_id))!;
   if (co.status !== "published" && !app) notFound();
-  const c = getFullCandidate(user.candidateId)!;
-  const match = matchWithCandidate(c, co.id, j.id);
-  const reqs = getRequirements(j.id);
+  const c = (await getFullCandidate(user.candidateId))!;
+  const match = await matchWithCandidate(c, co.id, j.id);
+  const reqs = await getRequirements(j.id);
   const salary = formatSalary(j.salary_min, j.salary_max, j.salary_currency ?? undefined, j.salary_period ?? undefined);
   const canApply = j.status === "open" && (!app || app.status === "withdrawn");
 

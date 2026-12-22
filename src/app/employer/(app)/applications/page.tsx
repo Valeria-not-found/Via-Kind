@@ -21,9 +21,9 @@ const FILTERS = [
 export default async function ApplicationsPage({ searchParams }: { searchParams: Promise<{ status?: string; job?: string }> }) {
   const sp = await searchParams;
   const user = await requireEmployer();
-  const jobs = listJobs(user.companyId, { includeClosed: true, includeDraft: true });
+  const jobs = await listJobs(user.companyId, { includeClosed: true, includeDraft: true });
   const job = jobs.find((j) => j.id === sp.job);
-  const all = listApplicationsForCompany(user.companyId, job?.id);
+  const all = await listApplicationsForCompany(user.companyId, job?.id);
   const f = FILTERS.find((x) => x.key === sp.status) ?? FILTERS[0];
   const list = all.filter((a) => f.match(a.status));
   const href = (status: string) => `/employer/applications?status=${status}${job ? `&job=${job.id}` : ""}`;

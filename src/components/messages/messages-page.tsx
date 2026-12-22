@@ -7,13 +7,13 @@ import { ConversationList, MessagesFrame, Thread, ThreadHeader } from "./thread"
 import { Composer, InviteForm } from "./composer";
 
 /** Shared messages screen for both roles; access is scoped by the session user. */
-export function MessagesScreen({ user, conversationId }: { user: SessionUser; conversationId?: string }) {
+export async function MessagesScreen({ user, conversationId }: { user: SessionUser; conversationId?: string }) {
   const role = user.role === "candidate" ? "candidate" : "employer";
   const base = `/${role}/messages`;
-  const conv = conversationId ? getConversation(user, conversationId) : null;
+  const conv = conversationId ? await getConversation(user, conversationId) : null;
   if (conversationId && !conv) notFound();
-  if (conv) markConversationRead(conv.id, user.id);
-  const items = listConversations(user);
+  if (conv) await markConversationRead(conv.id, user.id);
+  const items = await listConversations(user);
   return (
     <>
       <div className={conv ? "hidden lg:block" : undefined}>
@@ -36,7 +36,7 @@ export function MessagesScreen({ user, conversationId }: { user: SessionUser; co
                 ) : undefined
               }
             />
-            <Thread messages={listMessages(conv.id)} meId={user.id} role={role} />
+            <Thread messages={await listMessages(conv.id)} meId={user.id} role={role} />
             {role === "employer" && (
               <div className="border-t border-line bg-white px-4 pt-3">
                 <InviteForm conversationId={conv.id} defaultTitle={conv.job_title ? `Interview: ${conv.job_title}` : "Introductory conversation"} />

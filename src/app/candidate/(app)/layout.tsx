@@ -9,13 +9,13 @@ import { m } from "@/lib/i18n";
 
 export default async function CandidateLayout({ children }: { children: React.ReactNode }) {
   const user = await requireCandidate();
-  const profile = getCandidateRow(user.candidateId)!;
+  const profile = (await getCandidateRow(user.candidateId))!;
   const employed = profile.employment_status === "employed";
   const nav: NavItem[] = [
     { href: "/candidate", label: m.nav.home, icon: <Home />, exact: true },
     { href: "/candidate/discover", label: m.nav.discover, icon: <Compass /> },
     { href: "/candidate/applications", label: m.nav.applications, icon: <FileText /> },
-    { href: "/candidate/messages", label: m.nav.messages, icon: <MessageCircle />, badge: unreadMessageCount(user) },
+    { href: "/candidate/messages", label: m.nav.messages, icon: <MessageCircle />, badge: await unreadMessageCount(user) },
     { href: "/candidate/profile", label: m.nav.profile, icon: <User /> },
   ];
   const secondary: NavItem[] = [
@@ -31,7 +31,7 @@ export default async function CandidateLayout({ children }: { children: React.Re
       secondary={employed ? [{ href: "/candidate/applications", label: m.nav.applications, icon: <FileText /> }, ...secondary.filter((s) => s.href !== "/candidate/growth")] : secondary}
       user={{ name: user.fullName, subtitle: employed ? "Employee" : profile.status === "published" ? "Profile published" : "Profile in draft" }}
       notificationsHref="/candidate/notifications"
-      unreadNotifications={unreadNotificationCount(user.id)}
+      unreadNotifications={await unreadNotificationCount(user.id)}
       home="/candidate"
       bottomTabs
       banner={!user.emailVerified ? <VerifyBanner /> : undefined}

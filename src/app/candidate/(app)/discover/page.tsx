@@ -22,7 +22,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const tab = TABS.some((t) => t.key === sp.tab) ? sp.tab! : "feed";
   const user = await requireCandidate();
-  const c = getFullCandidate(user.candidateId)!;
+  const c = (await getFullCandidate(user.candidateId))!;
   return (
     <div className="mx-auto max-w-3xl">
       {sp.welcome && (
@@ -39,8 +39,8 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
         ))}
       </nav>
 
-      {(tab === "feed" || tab === "saved") && (() => {
-        const posts = personalisedFeed(c, user.id, { savedOnly: tab === "saved" });
+      {(tab === "feed" || tab === "saved") && await (async () => {
+        const posts = await personalisedFeed(c, user.id, { savedOnly: tab === "saved" });
         return posts.length === 0 ? (
           <EmptyState title={tab === "saved" ? "Nothing saved yet" : "No posts yet"}>{tab === "saved" ? "Save posts to come back to them later." : "Companies' posts will appear here."}</EmptyState>
         ) : (
@@ -48,9 +48,9 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
         );
       })()}
 
-      {tab === "jobs" && (() => {
-        const matches = jobMatchesForCandidate(c);
-        const open = listOpenJobs();
+      {tab === "jobs" && await (async () => {
+        const matches = await jobMatchesForCandidate(c);
+        const open = await listOpenJobs();
         if (open.length === 0) return <EmptyState title="No open roles right now" />;
         return (
           <>
@@ -68,7 +68,7 @@ export default async function DiscoverPage({ searchParams }: { searchParams: Pro
 
       {tab === "companies" && (
         <div className="grid gap-4 sm:grid-cols-2">
-          {listPublishedCompanies().map((co) => (
+          {(await listPublishedCompanies()).map((co) => (
             <Link key={co.id} href={`/candidate/companies/${co.slug}`} className="kv-card flex gap-4 p-5 transition-all hover:-translate-y-0.5 hover:shadow-lift">
               <CompanyMark name={co.name} color={co.brand_color} size={48} />
               <span className="min-w-0">

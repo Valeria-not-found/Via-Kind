@@ -13,9 +13,10 @@ export const metadata = { title: "Company profile" };
 export default async function CompanyPage({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
   const { edit } = await searchParams;
   const user = await requireEmployer();
-  const c = getCompany(user.companyId)!;
-  const v = valuedValues(c.id);
-  const cur = valuedValues(c.id, "company_current");
+  const c = (await getCompany(user.companyId))!;
+  const v = await valuedValues(c.id);
+  const cur = await valuedValues(c.id, "company_current");
+  const posts = await listCompanyPosts(c.id);
   return (
     <div className="flex flex-col gap-6">
       {c.status !== "published" && (
@@ -32,7 +33,7 @@ export default async function CompanyPage({ searchParams }: { searchParams: Prom
         <div className="kv-card p-5 sm:p-6"><CompanyForm c={{ ...c } as unknown as Record<string, string | null>} submitLabel="Save changes" /></div>
       ) : (
         <div className="grid gap-6 lg:grid-cols-2">
-          <CompanyAbout c={c} opportunities={getCompanyOpportunities(c.id)} />
+          <CompanyAbout c={c} opportunities={await getCompanyOpportunities(c.id)} />
           <div>
             <ValuesVsReality valued={v.values} current={cur.values} importance={v.importance} note={c.reality_note} />
             <p className="mt-2 text-right text-[13px]"><Link href="/employer/dna" className="kv-link">Edit Workplace DNA</Link></p>
@@ -45,7 +46,7 @@ export default async function CompanyPage({ searchParams }: { searchParams: Prom
         <PostComposer color={c.brand_color} />
         <div className="mt-6">
           <PostGrid
-            posts={listCompanyPosts(c.id)}
+            posts={posts}
             color={c.brand_color}
             renderActions={(p) => (
               <form action={deletePostAction}>

@@ -20,10 +20,10 @@ export default async function OutboxPage() {
   const user = await getCurrentUser();
   const rows = enabled
     ? user
-      ? getDb().all<{ id: string; to_email: string; subject: string; body: string; link: string | null; created_at: string }>("SELECT * FROM outbox_emails WHERE to_email = ? ORDER BY created_at DESC LIMIT 20", user.email)
+      ? await getDb().all<{ id: string; to_email: string; subject: string; body: string; link: string | null; created_at: string }>("SELECT * FROM outbox_emails WHERE to_email = ? ORDER BY created_at DESC LIMIT 20", user.email)
       : process.env.NODE_ENV === "production"
         ? []
-        : getDb().all<{ id: string; to_email: string; subject: string; body: string; link: string | null; created_at: string }>("SELECT * FROM outbox_emails ORDER BY created_at DESC LIMIT 10")
+        : await getDb().all<{ id: string; to_email: string; subject: string; body: string; link: string | null; created_at: string }>("SELECT * FROM outbox_emails ORDER BY created_at DESC LIMIT 10")
     : [];
   return (
     <main id="main" className="mx-auto max-w-2xl px-6 py-10">

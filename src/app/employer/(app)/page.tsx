@@ -18,18 +18,18 @@ export const metadata = { title: "Overview" };
 export default async function EmployerOverview({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
   const user = await requireEmployer();
-  const company = getCompany(user.companyId)!;
-  const jobs = listJobs(company.id, { includeDraft: true });
+  const company = (await getCompany(user.companyId))!;
+  const jobs = await listJobs(company.id, { includeDraft: true });
   const openJobs = jobs.filter((j) => j.status === "open");
-  const apps = listApplicationsForCompany(company.id);
+  const apps = await listApplicationsForCompany(company.id);
   const newApps = apps.filter((a) => a.status === "submitted");
   const reviewing = apps.filter((a) => a.status === "viewed" || a.status === "in_review");
-  const interviews = upcomingInterviews(company.id);
-  const unread = listConversations(user).filter((c) => c.unread > 0).length;
+  const interviews = await upcomingInterviews(company.id);
+  const unread = (await listConversations(user)).filter((c) => c.unread > 0).length;
   const setupDone = company.onboarding_step >= 7 || openJobs.length > 0;
-  const cats = setupDone ? categoriseCandidates(candidateMatchesForCompany(company.id, openJobs[0]?.id ?? null)) : null;
-  const saved = new Set(getDb().all<{ candidate_id: string }>("SELECT candidate_id FROM saved_candidates WHERE company_id = ?", company.id).map((r) => r.candidate_id));
-  const sharedNotes = getDb().all<{ id: string; full_name: string; period: string; shared_summary: string; shared_at: string }>(
+  const cats = setupDone ? categoriseCandidates(await candidateMatchesForCompany(company.id, openJobs[0]?.id ?? null)) : null;
+  const saved = new Set((await getDb().all<{ candidate_id: string }>("SELECT candidate_id FROM saved_candidates WHERE company_id = ?", company.id)).map((r) => r.candidate_id));
+  const sharedNotes = await getDb().all<{ id: string; full_name: string; period: string; shared_summary: string; shared_at: string }>(
     `SELECT ci.id, u.full_name, ci.period, ci.shared_summary, ci.shared_at FROM checkins ci JOIN candidate_profiles p ON p.id = ci.candidate_id JOIN users u ON u.id = p.user_id
       WHERE ci.shared_with_company_id = ? AND ci.shared_summary IS NOT NULL ORDER BY ci.shared_at DESC LIMIT 5`,
     company.id,

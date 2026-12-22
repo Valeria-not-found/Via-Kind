@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { requireEmployer } from "@/server/auth/session";
-import { getFullCandidate } from "@/server/repo/candidates";
+import { getFullCandidate, type FullCandidate } from "@/server/repo/candidates";
 import { getCompany, getJob } from "@/server/repo/companies";
 import { employerAccess, logAccess } from "@/server/repo/applications";
 import { matchWithCandidate } from "@/server/repo/matching";
+import type { MatchResult } from "@/lib/matching/types";
 import { Avatar, Badge, EmptyState, LinkButton, Notice, PageHeader } from "@/components/ui";
 import { QualificationBadge, bandTone } from "@/components/match";
 import { BAND_LABEL, explainMatch } from "@/lib/matching/explain";
@@ -15,19 +16,20 @@ export const metadata = { title: "Compare candidates" };
 export default async function ComparePage({ searchParams }: { searchParams: Promise<{ ids?: string | string[]; job?: string }> }) {
   const sp = await searchParams;
   const user = await requireEmployer();
-  const company = getCompany(user.companyId)!;
-  const job = sp.job ? getJob(sp.job) : undefined;
+  const company = (await getCompany(user.companyId))!;
+  const job = sp.job ? await getJob(sp.job) : undefined;
   const jobOk = job && job.company_id === company.id ? job : undefined;
   const ids = [...new Set([sp.ids ?? []].flat())].slice(0, 4);
-  const rows = ids.flatMap((id) => {
-    const access = employerAccess(company.id, id);
-    const c = access && getFullCandidate(id);
-    if (!access || !c) return [];
-    const match = matchWithCandidate(c, company.id, jobOk?.id);
-    if (!match) return [];
-    logAccess(user.id, company.id, id, "compared");
-    return [{ c, access, match, ex: explainMatch(match, { perspective: "employer", candidateName: c.profile.full_name, companyName: company.name, jobTitle: jobOk?.title }) }];
-  });
+  const rows: { c: FullCandidate; access: NonNullable<Awaited<ReturnType<typeof employerAccess>>>; match: MatchResult; ex: ReturnType<typeof explainMatch> }[] = [];
+  for (const id of ids) {
+    const access = await employerAccess(company.id, id);
+    const c = access && (await getFullCandidate(id));
+    if (!access || !c) continue;
+    const match = await matchWithCandidate(c, company.id, jobOk?.id);
+    if (!match) continue;
+    await logAccess(user.id, company.id, id, "compared");
+    rows.push({ c, access, match, ex: explainMatch(match, { perspective: "employer", candidateName: c.profile.full_name, companyName: company.name, jobTitle: jobOk?.title }) });
+  }
   const back = jobOk ? `/employer/jobs/${jobOk.id}` : "/employer/candidates";
 
   if (rows.length < 2)

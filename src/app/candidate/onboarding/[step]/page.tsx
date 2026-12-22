@@ -28,7 +28,7 @@ export default async function OnboardingStep({ params }: { params: Promise<{ ste
   const def = ONBOARDING_STEPS.find((s) => s.slug === step);
   if (!def) notFound();
   const user = await requireCandidate();
-  const c = getFullCandidate(user.candidateId)!;
+  const c = (await getFullCandidate(user.candidateId))!;
   const nextSlug = (ONBOARDING_STEPS as readonly { slug: string }[])[def.n]?.slug;
   const next = nextSlug ? `/candidate/onboarding/${nextSlug}` : "/candidate";
   const header = <StepHeader n={def.n} total={ONBOARDING_STEPS.length} title={def.title} intro={def.intro} />;
@@ -71,7 +71,7 @@ export default async function OnboardingStep({ params }: { params: Promise<{ ste
       );
 
     case "working-style": {
-      const rows = getDb().all<{ question_id: string; value: number | null; special: SpecialAnswer | "skipped" | null }>("SELECT question_id, value, special FROM questionnaire_answers WHERE candidate_id = ?", c.profile.id);
+      const rows = await getDb().all<{ question_id: string; value: number | null; special: SpecialAnswer | "skipped" | null }>("SELECT question_id, value, special FROM questionnaire_answers WHERE candidate_id = ?", c.profile.id);
       return (
         <>
           {header}
@@ -102,7 +102,7 @@ export default async function OnboardingStep({ params }: { params: Promise<{ ste
       );
 
     case "interview": {
-      const row = getDb().get<{ transcript_json: string; extraction_json: string | null; status: string }>(
+      const row = await getDb().get<{ transcript_json: string; extraction_json: string | null; status: string }>(
         "SELECT transcript_json, extraction_json, status FROM interview_sessions WHERE candidate_id = ? ORDER BY created_at DESC LIMIT 1",
         c.profile.id,
       );

@@ -9,10 +9,10 @@ export const metadata = { title: "Workplace DNA" };
 export default async function DnaPage({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
   const { saved } = await searchParams;
   const user = await requireEmployer();
-  const c = getCompany(user.companyId)!;
-  const v = valuedValues(c.id);
-  const cur = valuedValues(c.id, "company_current");
-  const opps = getCompanyOpportunities(c.id);
+  const c = (await getCompany(user.companyId))!;
+  const v = await valuedValues(c.id);
+  const cur = await valuedValues(c.id, "company_current");
+  const opps = await getCompanyOpportunities(c.id);
   return (
     <>
       <PageHeader title="Workplace DNA" description="How you describe your culture, how you weight it in matching, and how you currently work. Changes recalculate recommendations straight away." />

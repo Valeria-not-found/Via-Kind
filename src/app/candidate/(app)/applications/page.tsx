@@ -13,7 +13,10 @@ export const metadata = { title: "Applications" };
 export default async function CandidateApplications({ searchParams }: { searchParams: Promise<{ applied?: string }> }) {
   const { applied } = await searchParams;
   const user = await requireCandidate();
-  const apps = listApplicationsForCandidate(user.candidateId);
+  const apps = await listApplicationsForCandidate(user.candidateId);
+  const details = Object.fromEntries(
+    await Promise.all(apps.map(async (a) => [a.id, { shared: await getSharedSections(a.id), history: await getStatusHistory(a.id) }] as const)),
+  );
   const active = apps.filter((a) => !["withdrawn", "rejected", "accepted"].includes(a.status));
   const past = apps.filter((a) => !active.includes(a));
   return (
@@ -30,8 +33,8 @@ export default async function CandidateApplications({ searchParams }: { searchPa
                 <h2 className="mb-3 text-[13px] font-semibold uppercase tracking-wide text-ink-soft">{label as string}</h2>
                 <div className="flex flex-col gap-4">
                   {(list as typeof apps).map((a) => {
-                    const shared = getSharedSections(a.id);
-                    const history = getStatusHistory(a.id);
+                    const shared = details[a.id].shared;
+                    const history = details[a.id].history;
                     return (
                       <Card as="article" key={a.id} className={`scroll-mt-24 p-5 sm:p-6 ${applied === a.id ? "ring-2 ring-blue/40" : ""}`} aria-labelledby={`a-${a.id}`}>
                         <span id={a.id} className="sr-only" />

@@ -8,8 +8,8 @@ export const metadata = { title: "Verify email" };
 
 export default async function VerifyPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   const { token } = await searchParams;
-  const userId = token ? consumeToken(token, "verify_email") : null;
-  if (userId) getDb().run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?", now(), userId);
+  const userId = token ? await consumeToken(token, "verify_email") : null;
+  if (userId) await getDb().run("UPDATE users SET email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?", now(), userId);
   return (
     <div className="flex flex-col items-start gap-4">
       {userId ? <CheckCircle2 className="size-10 text-sage-ink" aria-hidden /> : <XCircle className="size-10 text-rose-ink" aria-hidden />}

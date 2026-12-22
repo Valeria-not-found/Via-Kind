@@ -689,10 +689,10 @@ const POSTS: { company: string; kind: string; title: string; body: string; style
   { company: "fjord-field", kind: "tour", title: "Our monthly meet-up on a farm near Munich", body: "Once a month we work together in person, usually somewhere with mud. Here's a short tour of the last one.", style: "field", caption: "Monthly meet-up · 1:38", video: true, daysAgo: 14 },
 ];
 
-export function seedDatabase(db: Db) {
+export async function seedDatabase(db: Db) {
   clock = Date.now();
   const pw = hashPassword(DEMO_PASSWORD);
-  db.tx(() => {
+  await db.tx(async () => {
     const companyIds: Record<string, string> = {};
     const teamIds: Record<string, string> = {};
     const employerUserIds: Record<string, string> = {};
@@ -701,39 +701,39 @@ export function seedDatabase(db: Db) {
     for (const c of COMPANIES) {
       const cid = uid();
       companyIds[c.slug] = cid;
-      db.run(
+      await db.run(
         `INSERT INTO companies (id,name,slug,brand_color,industry,location,size_band,website,tagline,description,mission,products,contact_email,reality_note,onboarding_step,status,created_at,updated_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,7,'published',?,?)`,
         cid, c.name, c.slug, c.color, c.industry, c.location, c.size, c.website, c.tagline, c.description, c.mission, c.products, c.contact, c.realityNote || null, daysAgo(200), daysAgo(3),
       );
       const userId = uid();
       employerUserIds[c.slug] = userId;
-      db.run(
+      await db.run(
         "INSERT INTO users (id,email,password_hash,role,full_name,email_verified_at,is_demo,created_at) VALUES (?,?,?,?,?,?,1,?)",
         userId, c.owner.email, pw, "employer", c.owner.name, daysAgo(200), daysAgo(200),
       );
-      db.run("INSERT INTO account_settings (user_id, updated_at) VALUES (?,?)", userId, daysAgo(200));
-      db.run("INSERT INTO company_members (company_id,user_id,role,created_at) VALUES (?,?,?,?)", cid, userId, "owner", daysAgo(200));
+      await db.run("INSERT INTO account_settings (user_id, updated_at) VALUES (?,?)", userId, daysAgo(200));
+      await db.run("INSERT INTO company_members (company_id,user_id,role,created_at) VALUES (?,?,?,?)", cid, userId, "owner", daysAgo(200));
 
       for (const layer of ["valued", "current"] as const) {
         const answers = layer === "valued" ? c.dna : c.current;
-        for (const q of WORKPLACE_DNA) db.run("INSERT INTO company_dna_answers (company_id,layer,question_id,value,updated_at) VALUES (?,?,?,?,?)", cid, layer, q.id, answers[q.id] ?? null, daysAgo(30));
+        for (const q of WORKPLACE_DNA) await db.run("INSERT INTO company_dna_answers (company_id,layer,question_id,value,updated_at) VALUES (?,?,?,?,?)", cid, layer, q.id, answers[q.id] ?? null, daysAgo(30));
         const values = deriveDnaValues(answers);
         for (const k of DIMENSION_KEYS) {
-          db.run(
+          await db.run(
             "INSERT INTO preferences (owner_type,owner_id,dimension,value,importance,reason,source,updated_at) VALUES (?,?,?,?,?,?,?,?)",
             layer === "valued" ? "company_valued" : "company_current", cid, k, values[k] ?? null, layer === "valued" ? (c.importance[k] ?? "flexible") : null, values[k] == null ? "no_preference" : null, "employer_reported", daysAgo(30),
           );
         }
       }
-      for (const g of c.opportunities) db.run("INSERT INTO company_opportunities (company_id,growth_key) VALUES (?,?)", cid, g);
+      for (const g of c.opportunities) await db.run("INSERT INTO company_opportunities (company_id,growth_key) VALUES (?,?)", cid, g);
 
       const tid = uid();
       teamIds[c.slug] = tid;
-      db.run("INSERT INTO team_profiles (id,company_id,name,size,strengths,source,updated_at) VALUES (?,?,?,?,?,'illustrative',?)", tid, cid, c.team.name, c.team.size, c.team.strengths, daysAgo(30));
-      for (const [k, v] of Object.entries(c.team.traits)) db.run("INSERT INTO team_traits (team_id,dimension,value) VALUES (?,?,?)", tid, k, v);
-      for (const n of c.team.needs) db.run("INSERT INTO team_needs (id,team_id,kind,dimension,direction,note) VALUES (?,?,'working_style',?,?,?)", uid(), tid, n.dimension, n.direction, n.note);
-      for (const s of c.team.skillGaps) db.run("INSERT INTO team_needs (id,team_id,kind,skill,note) VALUES (?,?,'skill',?,?)", uid(), tid, s.skill, s.note);
+      await db.run("INSERT INTO team_profiles (id,company_id,name,size,strengths,source,updated_at) VALUES (?,?,?,?,?,'illustrative',?)", tid, cid, c.team.name, c.team.size, c.team.strengths, daysAgo(30));
+      for (const [k, v] of Object.entries(c.team.traits)) await db.run("INSERT INTO team_traits (team_id,dimension,value) VALUES (?,?,?)", tid, k, v);
+      for (const n of c.team.needs) await db.run("INSERT INTO team_needs (id,team_id,kind,dimension,direction,note) VALUES (?,?,'working_style',?,?,?)", uid(), tid, n.dimension, n.direction, n.note);
+      for (const s of c.team.skillGaps) await db.run("INSERT INTO team_needs (id,team_id,kind,skill,note) VALUES (?,?,'skill',?,?)", uid(), tid, s.skill, s.note);
     }
 
     /* Jobs */
@@ -742,21 +742,21 @@ export function seedDatabase(db: Db) {
       const jid = uid();
       jobIds[j.key] = jid;
       const deadline = j.deadlineDays !== undefined ? daysAgo(j.deadlineDays).slice(0, 10) : null;
-      db.run(
+      await db.run(
         `INSERT INTO jobs (id,company_id,title,summary,description,responsibilities,experience_level,employment_type,location,work_arrangement,salary_min,salary_max,salary_currency,salary_period,deadline,status,team_id,created_at,updated_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'EUR',?,?,?,?,?,?)`,
         jid, companyIds[j.company], j.title, j.summary, j.description, j.responsibilities.join("\n"), j.level, j.type, j.location, j.arrangement,
         j.salary?.[0] ?? null, j.salary?.[1] ?? null, j.salary?.[2] ?? "year", deadline, j.status ?? "open", teamIds[j.company], daysAgo(j.daysAgo), daysAgo(j.daysAgo),
       );
-      for (const r of j.requirements) db.run("INSERT INTO job_requirements (id,job_id,kind,name,required) VALUES (?,?,?,?,?)", uid(), jid, r.kind, r.name, r.required ? 1 : 0);
-      for (const g of j.opportunities) db.run("INSERT INTO job_opportunities (job_id,growth_key) VALUES (?,?)", jid, g);
+      for (const r of j.requirements) await db.run("INSERT INTO job_requirements (id,job_id,kind,name,required) VALUES (?,?,?,?,?)", uid(), jid, r.kind, r.name, r.required ? 1 : 0);
+      for (const g of j.opportunities) await db.run("INSERT INTO job_opportunities (job_id,growth_key) VALUES (?,?)", jid, g);
       for (const [k, [v, imp]] of Object.entries(j.overrides ?? {}))
-        db.run("INSERT INTO preferences (owner_type,owner_id,dimension,value,importance,source,updated_at) VALUES ('job',?,?,?,?,'employer_reported',?)", jid, k, v, imp, daysAgo(j.daysAgo));
+        await db.run("INSERT INTO preferences (owner_type,owner_id,dimension,value,importance,source,updated_at) VALUES ('job',?,?,?,?,'employer_reported',?)", jid, k, v, imp, daysAgo(j.daysAgo));
     }
 
     /* Posts */
     for (const p of POSTS) {
-      db.run(
+      await db.run(
         "INSERT INTO company_posts (id,company_id,kind,title,body,media_style,media_caption,is_video,job_id,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
         uid(), companyIds[p.company], p.kind, p.title, p.body, p.style, p.caption ?? null, p.video ? 1 : 0, p.job ? jobIds[p.job] : null, daysAgo(p.daysAgo, 9 + (p.daysAgo % 8)),
       );
@@ -769,35 +769,31 @@ export function seedDatabase(db: Db) {
       const candId = uid();
       const key = c.email.split("@")[0];
       cand[key] = { userId, candId, name: c.name };
-      db.run("INSERT INTO users (id,email,password_hash,role,full_name,email_verified_at,is_demo,created_at) VALUES (?,?,?,?,?,?,1,?)", userId, c.email, pw, "candidate", c.name, daysAgo(60), daysAgo(60));
-      db.run("INSERT INTO account_settings (user_id, updated_at) VALUES (?,?)", userId, daysAgo(60));
-      db.run(
+      await db.run("INSERT INTO users (id,email,password_hash,role,full_name,email_verified_at,is_demo,created_at) VALUES (?,?,?,?,?,?,1,?)", userId, c.email, pw, "candidate", c.name, daysAgo(60), daysAgo(60));
+      await db.run("INSERT INTO account_settings (user_id, updated_at) VALUES (?,?)", userId, daysAgo(60));
+      await db.run(
         `INSERT INTO candidate_profiles (id,user_id,headline,location,contact_email,phone,availability,work_arrangement,work_arrangement_importance,intro,ai_summary,ai_summary_approved_at,career_goals,team_size_pref,feedback_style,specialisation_pref,cv_file_name,status,onboarding_step,published_at,employment_status,employer_company_id,employed_since,created_at,updated_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,7,?,?,?,?,?,?)`,
         candId, userId, c.headline, c.location, c.email, c.phone ?? null, c.availability, c.arrangement, c.arrangementImportance, c.intro, c.aiSummary, daysAgo(40), c.careerGoals,
         c.teamSize ?? null, c.feedback ?? null, c.specialisation ?? null, `${c.name.replace(" ", "_")}_CV.pdf`, c.status ?? "published", daysAgo(40),
         c.employed ? "employed" : "seeking", c.employed ? companyIds[c.employed.companySlug] : null, c.employed?.since ?? null, daysAgo(60), daysAgo(5),
       );
-      for (const t of c.employmentTypes) db.run("INSERT INTO candidate_tags (candidate_id,kind,value) VALUES (?,'employment_type',?)", candId, t);
-      for (const t of c.industries) db.run("INSERT INTO candidate_tags (candidate_id,kind,value) VALUES (?,'industry',?)", candId, t);
-      c.education.forEach((e, i) =>
-        db.run("INSERT INTO candidate_education (id,candidate_id,institution,qualification,subject,start_date,end_date,notes,sort) VALUES (?,?,?,?,?,?,?,?,?)", uid(), candId, e.institution, e.qualification, e.subject ?? null, e.start ?? null, e.end ?? null, e.notes ?? null, i),
-      );
-      c.experience.forEach((e, i) =>
-        db.run("INSERT INTO candidate_experience (id,candidate_id,kind,organisation,title,start_date,end_date,description,achievements,sort) VALUES (?,?,?,?,?,?,?,?,?,?)", uid(), candId, e.kind, e.organisation, e.title, e.start ?? null, e.end ?? null, e.description ?? null, e.achievements ?? null, i),
-      );
-      for (const s of c.skills) db.run("INSERT INTO candidate_skills (id,candidate_id,name,category) VALUES (?,?,?,?)", uid(), candId, s.name, s.category);
-      for (const l of c.languages) db.run("INSERT INTO candidate_languages (id,candidate_id,language,level) VALUES (?,?,?,?)", uid(), candId, l.language, l.level);
-      for (const g of c.goals) db.run("INSERT INTO candidate_goals (candidate_id,goal_key) VALUES (?,?)", candId, g);
-      c.motivations.forEach((m, i) => db.run("INSERT INTO candidate_motivations (candidate_id,motivation_key,rank) VALUES (?,?,?)", candId, m, i + 1));
-      for (const s of c.strengths) db.run("INSERT INTO candidate_strengths (id,candidate_id,evidence,dimension,direction,source) VALUES (?,?,?,?,?,?)", uid(), candId, s.evidence, s.dimension, s.direction, s.source);
+      for (const t of c.employmentTypes) await db.run("INSERT INTO candidate_tags (candidate_id,kind,value) VALUES (?,'employment_type',?)", candId, t);
+      for (const t of c.industries) await db.run("INSERT INTO candidate_tags (candidate_id,kind,value) VALUES (?,'industry',?)", candId, t);
+      for (const [i, e] of c.education.entries()) await db.run("INSERT INTO candidate_education (id,candidate_id,institution,qualification,subject,start_date,end_date,notes,sort) VALUES (?,?,?,?,?,?,?,?,?)", uid(), candId, e.institution, e.qualification, e.subject ?? null, e.start ?? null, e.end ?? null, e.notes ?? null, i);
+      for (const [i, e] of c.experience.entries()) await db.run("INSERT INTO candidate_experience (id,candidate_id,kind,organisation,title,start_date,end_date,description,achievements,sort) VALUES (?,?,?,?,?,?,?,?,?,?)", uid(), candId, e.kind, e.organisation, e.title, e.start ?? null, e.end ?? null, e.description ?? null, e.achievements ?? null, i);
+      for (const s of c.skills) await db.run("INSERT INTO candidate_skills (id,candidate_id,name,category) VALUES (?,?,?,?)", uid(), candId, s.name, s.category);
+      for (const l of c.languages) await db.run("INSERT INTO candidate_languages (id,candidate_id,language,level) VALUES (?,?,?,?)", uid(), candId, l.language, l.level);
+      for (const g of c.goals) await db.run("INSERT INTO candidate_goals (candidate_id,goal_key) VALUES (?,?)", candId, g);
+      for (const [i, m] of c.motivations.entries()) await db.run("INSERT INTO candidate_motivations (candidate_id,motivation_key,rank) VALUES (?,?,?)", candId, m, i + 1);
+      for (const s of c.strengths) await db.run("INSERT INTO candidate_strengths (id,candidate_id,evidence,dimension,direction,source) VALUES (?,?,?,?,?,?)", uid(), candId, s.evidence, s.dimension, s.direction, s.source);
 
       const answers = answersFromTargets(c.targets);
-      for (const a of answers) db.run("INSERT INTO questionnaire_answers (candidate_id,question_id,value,special,updated_at) VALUES (?,?,?,?,?)", candId, a.question_id, a.value, a.special, daysAgo(40));
+      for (const a of answers) await db.run("INSERT INTO questionnaire_answers (candidate_id,question_id,value,special,updated_at) VALUES (?,?,?,?,?)", candId, a.question_id, a.value, a.special, daysAgo(40));
       const derived = deriveDimensionValues(answers);
       for (const k of DIMENSION_KEYS) {
         const d = derived[k];
-        db.run(
+        await db.run(
           "INSERT INTO preferences (owner_type,owner_id,dimension,value,importance,reason,source,updated_at) VALUES ('candidate',?,?,?,?,?,'questionnaire',?)",
           candId, k, d?.value ?? null, c.importance[k] ?? (d?.value == null ? null : "flexible"), d?.value == null ? (d?.reason ?? "unanswered") : null, daysAgo(40),
         );
@@ -805,90 +801,90 @@ export function seedDatabase(db: Db) {
     }
 
     /* Applications, conversations, messages, notifications */
-    const app = (who: string, jobKey: string, statuses: [string, number][], shared = DEFAULT_SHARED) => {
+    const app = async (who: string, jobKey: string, statuses: [string, number][], shared = DEFAULT_SHARED) => {
       const aid = uid();
       const created = daysAgo(statuses[0][1]);
       const last = statuses[statuses.length - 1];
-      db.run(
+      await db.run(
         "INSERT INTO applications (id,job_id,candidate_id,status,consent_at,retention_until,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
         aid, jobIds[jobKey], cand[who].candId, last[0], created, null, created, daysAgo(last[1]),
       );
-      for (const s of shared) db.run("INSERT INTO application_shared_sections (application_id,section) VALUES (?,?)", aid, s);
-      for (const [st, d] of statuses) db.run("INSERT INTO application_status_history (id,application_id,status,created_at) VALUES (?,?,?,?)", uid(), aid, st, daysAgo(d));
-      db.run(
+      for (const s of shared) await db.run("INSERT INTO application_shared_sections (application_id,section) VALUES (?,?)", aid, s);
+      for (const [st, d] of statuses) await db.run("INSERT INTO application_status_history (id,application_id,status,created_at) VALUES (?,?,?,?)", uid(), aid, st, daysAgo(d));
+      await db.run(
         "INSERT INTO consent_records (id,user_id,purpose,target_type,target_id,granted,details,created_at) VALUES (?,?,?,?,?,1,?,?)",
         uid(), cand[who].userId, "application_share", "application", aid, `Shared: ${shared.join(", ")}`, created,
       );
       return aid;
     };
 
-    const convo = (who: string, company: string, jobKey: string, applicationId: string | null, msgs: { from: "c" | "e"; body: string; d: number; h: number; kind?: string; meta?: object }[], readAll = true) => {
+    const convo = async (who: string, company: string, jobKey: string, applicationId: string | null, msgs: { from: "c" | "e"; body: string; d: number; h: number; kind?: string; meta?: object }[], readAll = true) => {
       const cid = uid();
       const lastMsg = msgs[msgs.length - 1];
-      db.run("INSERT INTO conversations (id,company_id,candidate_id,application_id,job_id,created_at,last_message_at) VALUES (?,?,?,?,?,?,?)",
+      await db.run("INSERT INTO conversations (id,company_id,candidate_id,application_id,job_id,created_at,last_message_at) VALUES (?,?,?,?,?,?,?)",
         cid, companyIds[company], cand[who].candId, applicationId, jobIds[jobKey], daysAgo(msgs[0].d, msgs[0].h), daysAgo(lastMsg.d, lastMsg.h));
       const eUser = employerUserIds[company];
-      db.run("INSERT INTO conversation_participants (conversation_id,user_id,last_read_at) VALUES (?,?,?)", cid, cand[who].userId, readAll ? daysAgo(lastMsg.d, lastMsg.h + 1) : daysAgo(msgs[0].d, msgs[0].h));
-      db.run("INSERT INTO conversation_participants (conversation_id,user_id,last_read_at) VALUES (?,?,?)", cid, eUser, daysAgo(lastMsg.d, lastMsg.h + 1));
+      await db.run("INSERT INTO conversation_participants (conversation_id,user_id,last_read_at) VALUES (?,?,?)", cid, cand[who].userId, readAll ? daysAgo(lastMsg.d, lastMsg.h + 1) : daysAgo(msgs[0].d, msgs[0].h));
+      await db.run("INSERT INTO conversation_participants (conversation_id,user_id,last_read_at) VALUES (?,?,?)", cid, eUser, daysAgo(lastMsg.d, lastMsg.h + 1));
       for (const m of msgs)
-        db.run("INSERT INTO messages (id,conversation_id,sender_user_id,kind,body,meta_json,created_at) VALUES (?,?,?,?,?,?,?)",
+        await db.run("INSERT INTO messages (id,conversation_id,sender_user_id,kind,body,meta_json,created_at) VALUES (?,?,?,?,?,?,?)",
           uid(), cid, m.from === "c" ? cand[who].userId : eUser, m.kind ?? "text", m.body, m.meta ? JSON.stringify(m.meta) : null, daysAgo(m.d, m.h));
       return cid;
     };
 
-    const notify = (userId: string, type: string, title: string, body: string, link: string, d: number, read = true) =>
-      db.run("INSERT INTO notifications (id,user_id,type,title,body,link,read_at,created_at) VALUES (?,?,?,?,?,?,?,?)", uid(), userId, type, title, body, link, read ? daysAgo(d - 0.1) : null, daysAgo(d));
+    const notify = async (userId: string, type: string, title: string, body: string, link: string, d: number, read = true) =>
+      await db.run("INSERT INTO notifications (id,user_id,type,title,body,link,read_at,created_at) VALUES (?,?,?,?,?,?,?,?)", uid(), userId, type, title, body, link, read ? daysAgo(d - 0.1) : null, daysAgo(d));
 
-    const lenaFF = app("lena", "ff-fullstack", [["submitted", 9], ["viewed", 8], ["in_review", 6]]);
-    const lenaFFConv = convo("lena", "fjord-field", "ff-fullstack", lenaFF, [
+    const lenaFF = await app("lena", "ff-fullstack", [["submitted", 9], ["viewed", 8], ["in_review", 6]]);
+    const lenaFFConv = await convo("lena", "fjord-field", "ff-fullstack", lenaFF, [
       { from: "e", body: "Hi Lena, thanks for applying! Your transit app caught our attention. We love people who build things on their own initiative.", d: 6, h: 9 },
       { from: "c", body: "Thank you, Tobias! It started as a weekend project and somehow grew. I'd love to hear more about how the team works day to day.", d: 6, h: 11 },
       { from: "e", body: "Mostly async: we write short proposals, comment for 48 hours, and then the owner decides. Would you be up for a 45-minute video call to talk it through?", d: 5, h: 10 },
       { from: "e", body: "Interview invitation", d: 1, h: 14, kind: "interview_invite", meta: { title: "Intro call with Tobias (co-founder)", when: daysAgo(-3, 13), durationMin: 45, location: "Video call (link shared on confirmation)", status: "pending" } },
     ], false);
     void lenaFFConv;
-    app("lena", "al-tech", [["submitted", 2]]);
+    await app("lena", "al-tech", [["submitted", 2]]);
 
-    const jonasApp = app("jonas", "nv-analyst", [["submitted", 11], ["viewed", 10], ["in_review", 8], ["interview_requested", 4]]);
-    convo("jonas", "northvale", "nv-analyst", jonasApp, [
+    const jonasApp = await app("jonas", "nv-analyst", [["submitted", 11], ["viewed", 10], ["in_review", 8], ["interview_requested", 4]]);
+    await convo("jonas", "northvale", "nv-analyst", jonasApp, [
       { from: "e", body: "Hello Mr Weber, thank you for your application. We'd like to invite you to a first interview at our Hamburg office.", d: 4, h: 9 },
       { from: "e", body: "Interview invitation", d: 4, h: 9, kind: "interview_invite", meta: { title: "First interview: Operations Analyst", when: daysAgo(-5, 10), durationMin: 60, location: "Northvale HQ, Hamburg (Am Sandtorkai)", status: "accepted" } },
       { from: "c", body: "Thank you, I've accepted the invitation. Looking forward to it.", d: 3, h: 16 },
     ]);
-    app("amara", "nv-analyst", [["submitted", 7], ["viewed", 5]]);
-    const mateoApp = app("mateo", "al-uxr", [["submitted", 5], ["viewed", 4], ["in_review", 3]]);
-    convo("mateo", "atelier-loop", "al-uxr", mateoApp, [
+    await app("amara", "nv-analyst", [["submitted", 7], ["viewed", 5]]);
+    const mateoApp = await app("mateo", "al-uxr", [["submitted", 5], ["viewed", 4], ["in_review", 3]]);
+    await convo("mateo", "atelier-loop", "al-uxr", mateoApp, [
       { from: "e", body: "Ciao Mateo! Your CityLab volunteering is exactly the kind of thing we love. Quick question: would you be open to a role that's partly client-facing?", d: 3, h: 12 },
       { from: "c", body: "Absolutely. Presenting research to clients is one of my favourite parts of the job.", d: 3, h: 15 },
     ]);
-    app("sofia", "al-ops", [["submitted", 1]]);
-    app("noah", "ff-apprentice", [["submitted", 1]]);
-    const elifApp = app("elif", "al-designer", [["submitted", 180], ["viewed", 178], ["in_review", 175], ["interview_requested", 170], ["offer_received", 160], ["accepted", 158]]);
+    await app("sofia", "al-ops", [["submitted", 1]]);
+    await app("noah", "ff-apprentice", [["submitted", 1]]);
+    const elifApp = await app("elif", "al-designer", [["submitted", 180], ["viewed", 178], ["in_review", 175], ["interview_requested", 170], ["offer_received", 160], ["accepted", 158]]);
     void elifApp;
 
     // Notifications — candidates
-    notify(cand.lena.userId, "interview_invite", "Interview invitation from Fjord & Field", "Intro call with Tobias (co-founder). Please respond.", `/candidate/messages/${lenaFFConv}`, 1, false);
-    notify(cand.lena.userId, "status_changed", "Application in review", "Your application for Full-stack Developer is now in review.", "/candidate/applications", 6, false);
-    notify(cand.lena.userId, "recommendation", "A new company may suit you", "Atelier Loop is hiring a Creative Technologist. See why it may match the way you work.", "/candidate/companies/atelier-loop", 9);
-    notify(cand.lena.userId, "application_submitted", "Application submitted", "Your application for Creative Technologist was sent to Atelier Loop.", "/candidate/applications", 2);
-    notify(cand.jonas.userId, "interview_invite", "Interview invitation from Northvale", "First interview: Operations Analyst", "/candidate/messages", 4);
-    notify(cand.elif.userId, "checkin", "Your December check-in is ready", "Two minutes to reflect on how things are going. Private unless you choose to share.", "/candidate/growth/checkin", 0, false);
+    await notify(cand.lena.userId, "interview_invite", "Interview invitation from Fjord & Field", "Intro call with Tobias (co-founder). Please respond.", `/candidate/messages/${lenaFFConv}`, 1, false);
+    await notify(cand.lena.userId, "status_changed", "Application in review", "Your application for Full-stack Developer is now in review.", "/candidate/applications", 6, false);
+    await notify(cand.lena.userId, "recommendation", "A new company may suit you", "Atelier Loop is hiring a Creative Technologist. See why it may match the way you work.", "/candidate/companies/atelier-loop", 9);
+    await notify(cand.lena.userId, "application_submitted", "Application submitted", "Your application for Creative Technologist was sent to Atelier Loop.", "/candidate/applications", 2);
+    await notify(cand.jonas.userId, "interview_invite", "Interview invitation from Northvale", "First interview: Operations Analyst", "/candidate/messages", 4);
+    await notify(cand.elif.userId, "checkin", "Your December check-in is ready", "Two minutes to reflect on how things are going. Private unless you choose to share.", "/candidate/growth/checkin", 0, false);
 
     // Notifications — employers
     const nvU = employerUserIds.northvale;
     const alU = employerUserIds["atelier-loop"];
     const ffU = employerUserIds["fjord-field"];
-    notify(nvU, "new_application", "New application: Amara Okafor", "Operations Analyst", "/employer/applications", 7, false);
-    notify(nvU, "recommendation", "A complementary candidate for Operations Analytics", "Amara Okafor brings experience with experimentation your team documented as a gap.", "/employer/candidates", 6, false);
-    notify(nvU, "interview_response", "Jonas Weber accepted your interview invitation", "First interview: Operations Analyst", "/employer/messages", 3);
-    notify(alU, "new_application", "New application: Sofia Lindqvist", "Product Operations Coordinator", "/employer/applications", 1, false);
-    notify(alU, "new_application", "New application: Lena Hoffmann", "Creative Technologist", "/employer/applications", 2, false);
-    notify(alU, "new_message", "New message from Mateo Rossi", "Absolutely. Presenting research to clients is one of my favourite parts…", "/employer/messages", 3);
-    notify(ffU, "new_application", "New application: Noah Schmidt", "Apprentice Application Developer", "/employer/applications", 1, false);
-    notify(ffU, "new_message", "Lena Hoffmann replied", "Thank you, Tobias! It started as a weekend project…", "/employer/messages", 6);
+    await notify(nvU, "new_application", "New application: Amara Okafor", "Operations Analyst", "/employer/applications", 7, false);
+    await notify(nvU, "recommendation", "A complementary candidate for Operations Analytics", "Amara Okafor brings experience with experimentation your team documented as a gap.", "/employer/candidates", 6, false);
+    await notify(nvU, "interview_response", "Jonas Weber accepted your interview invitation", "First interview: Operations Analyst", "/employer/messages", 3);
+    await notify(alU, "new_application", "New application: Sofia Lindqvist", "Product Operations Coordinator", "/employer/applications", 1, false);
+    await notify(alU, "new_application", "New application: Lena Hoffmann", "Creative Technologist", "/employer/applications", 2, false);
+    await notify(alU, "new_message", "New message from Mateo Rossi", "Absolutely. Presenting research to clients is one of my favourite parts…", "/employer/messages", 3);
+    await notify(ffU, "new_application", "New application: Noah Schmidt", "Apprentice Application Developer", "/employer/applications", 1, false);
+    await notify(ffU, "new_message", "Lena Hoffmann replied", "Thank you, Tobias! It started as a weekend project…", "/employer/messages", 6);
 
     // Saved candidates
-    db.run("INSERT INTO saved_candidates (company_id,candidate_id,saved_by,created_at) VALUES (?,?,?,?)", companyIds.northvale, cand.amara.candId, nvU, daysAgo(6));
+    await db.run("INSERT INTO saved_candidates (company_id,candidate_id,saved_by,created_at) VALUES (?,?,?,?)", companyIds.northvale, cand.amara.candId, nvU, daysAgo(6));
 
     // Employee check-ins (Elif) — private by default
     const checkins = [
@@ -897,16 +893,16 @@ export function seedDatabase(db: Db) {
       { period: "2026-11", d: 40, answers: { aligned: 5, autonomy: 4, learning: 4, environment: 4, goalsChanged: "a_little", skill: "Leading a small project" }, note: "Led my first client workshop! Want more of this.", shared: "I'd like opportunities to lead client workshops and, eventually, a small project." },
     ];
     for (const c of checkins)
-      db.run(
+      await db.run(
         "INSERT INTO checkins (id,candidate_id,period,answers_json,private_note,shared_summary,shared_with_company_id,shared_at,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
         uid(), cand.elif.candId, c.period, JSON.stringify(c.answers), c.note, c.shared ?? null, c.shared ? companyIds["atelier-loop"] : null, c.shared ? daysAgo(c.d) : null, daysAgo(c.d),
       );
-    db.run("INSERT INTO personal_goals (id,candidate_id,title,progress,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", uid(), cand.elif.candId, "Lead a client workshop on my own", 60, "active", daysAgo(90), daysAgo(40));
-    db.run("INSERT INTO personal_goals (id,candidate_id,title,progress,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", uid(), cand.elif.candId, "Complete an accessibility certification", 25, "active", daysAgo(80), daysAgo(40));
-    db.run("INSERT INTO personal_goals (id,candidate_id,title,progress,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", uid(), cand.elif.candId, "Learn the Berlin public-procurement process", 100, "done", daysAgo(100), daysAgo(60));
+    await db.run("INSERT INTO personal_goals (id,candidate_id,title,progress,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", uid(), cand.elif.candId, "Lead a client workshop on my own", 60, "active", daysAgo(90), daysAgo(40));
+    await db.run("INSERT INTO personal_goals (id,candidate_id,title,progress,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", uid(), cand.elif.candId, "Complete an accessibility certification", 25, "active", daysAgo(80), daysAgo(40));
+    await db.run("INSERT INTO personal_goals (id,candidate_id,title,progress,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", uid(), cand.elif.candId, "Learn the Berlin public-procurement process", 100, "done", daysAgo(100), daysAgo(60));
 
     // A data-access log entry so the privacy page has something real to show
-    db.run("INSERT INTO data_access_log (id,actor_user_id,company_id,candidate_id,action,created_at) VALUES (?,?,?,?,?,?)", uid(), ffU, companyIds["fjord-field"], cand.lena.candId, "viewed_application_profile", daysAgo(8));
-    db.run("INSERT INTO data_access_log (id,actor_user_id,company_id,candidate_id,action,created_at) VALUES (?,?,?,?,?,?)", uid(), alU, companyIds["atelier-loop"], cand.lena.candId, "viewed_profile", daysAgo(9));
+    await db.run("INSERT INTO data_access_log (id,actor_user_id,company_id,candidate_id,action,created_at) VALUES (?,?,?,?,?,?)", uid(), ffU, companyIds["fjord-field"], cand.lena.candId, "viewed_application_profile", daysAgo(8));
+    await db.run("INSERT INTO data_access_log (id,actor_user_id,company_id,candidate_id,action,created_at) VALUES (?,?,?,?,?,?)", uid(), alU, companyIds["atelier-loop"], cand.lena.candId, "viewed_profile", daysAgo(9));
   });
 }

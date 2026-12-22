@@ -1,22 +1,21 @@
 /**
- * Local development schema (SQLite via Node's built-in `node:sqlite`).
+ * PostgreSQL schema, used both locally (PGlite, an in-process Postgres) and in
+ * production (Supabase or any Postgres 15+). `supabase/migrations/0001_init.sql`
+ * is generated from this file by `npm run db:migration`, so the two cannot drift.
  *
- * It mirrors the production PostgreSQL/Supabase schema in
- * `supabase/migrations/0001_init.sql` table-for-table, so the repository layer
- * can be pointed at Postgres without changing the domain model.
+ * Flags are integers (0/1) and timestamps ISO-8601 text, so the SQL stays
+ * identical to the original SQLite prototype.
  *
  * Conventions: text UUID primary keys, ISO-8601 timestamps, structured columns
  * for anything used in matching, filtering or permissions; JSON only for
  * genuinely free-form payloads (interview transcripts, check-in answers).
  */
 export const SCHEMA_SQL = /* sql */ `
-PRAGMA foreign_keys = ON;
-PRAGMA journal_mode = WAL;
 
 -- ── Accounts ─────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
-  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  email TEXT NOT NULL UNIQUE CHECK (email = lower(email)),
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('candidate','employer')),
   full_name TEXT NOT NULL,
@@ -66,6 +65,29 @@ CREATE TABLE IF NOT EXISTS account_settings (
 );
 
 -- ── Candidates ───────────────────────────────────────────────────────────
+-- (companies is created before candidate_profiles, which references it)
+CREATE TABLE IF NOT EXISTS companies (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  brand_color TEXT NOT NULL DEFAULT '#5368D8',
+  industry TEXT,
+  location TEXT,
+  size_band TEXT,
+  website TEXT,
+  tagline TEXT,
+  description TEXT,
+  mission TEXT,
+  products TEXT,
+  contact_email TEXT,
+  reality_note TEXT,
+  onboarding_step INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published')),
+  retention_months INTEGER NOT NULL DEFAULT 6,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS candidate_profiles (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
@@ -136,7 +158,7 @@ CREATE TABLE IF NOT EXISTS candidate_skills (
   source TEXT NOT NULL DEFAULT 'self_reported',
   UNIQUE (candidate_id, name, category)
 );
-CREATE INDEX IF NOT EXISTS idx_candidate_skills_name ON candidate_skills(name COLLATE NOCASE);
+CREATE INDEX IF NOT EXISTS idx_candidate_skills_name ON candidate_skills(lower(name));
 
 CREATE TABLE IF NOT EXISTS candidate_languages (
   id TEXT PRIMARY KEY,
@@ -173,7 +195,7 @@ CREATE TABLE IF NOT EXISTS candidate_strengths (
 CREATE TABLE IF NOT EXISTS questionnaire_answers (
   candidate_id TEXT NOT NULL REFERENCES candidate_profiles(id) ON DELETE CASCADE,
   question_id TEXT NOT NULL,
-  value REAL,
+  value DOUBLE PRECISION,
   special TEXT CHECK (special IN ('depends','unsure','no_preference','explore','skipped')),
   note TEXT,
   updated_at TEXT NOT NULL,
@@ -185,7 +207,7 @@ CREATE TABLE IF NOT EXISTS preferences (
   owner_type TEXT NOT NULL CHECK (owner_type IN ('candidate','company_valued','company_current','job')),
   owner_id TEXT NOT NULL,
   dimension TEXT NOT NULL,
-  value REAL CHECK (value IS NULL OR (value >= 0 AND value <= 1)),
+  value DOUBLE PRECISION CHECK (value IS NULL OR (value >= 0 AND value <= 1)),
   importance TEXT CHECK (importance IN ('essential','important','flexible','none')),
   reason TEXT,
   source TEXT NOT NULL,
@@ -213,27 +235,6 @@ CREATE TABLE IF NOT EXISTS profile_visibility (
 );
 
 -- ── Companies ────────────────────────────────────────────────────────────
-CREATE TABLE IF NOT EXISTS companies (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  slug TEXT NOT NULL UNIQUE,
-  brand_color TEXT NOT NULL DEFAULT '#5368D8',
-  industry TEXT,
-  location TEXT,
-  size_band TEXT,
-  website TEXT,
-  tagline TEXT,
-  description TEXT,
-  mission TEXT,
-  products TEXT,
-  contact_email TEXT,
-  reality_note TEXT,
-  onboarding_step INTEGER NOT NULL DEFAULT 1,
-  status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published')),
-  retention_months INTEGER NOT NULL DEFAULT 6,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS company_members (
   company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -249,7 +250,7 @@ CREATE TABLE IF NOT EXISTS company_dna_answers (
   company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
   layer TEXT NOT NULL CHECK (layer IN ('valued','current')),
   question_id TEXT NOT NULL,
-  value REAL,
+  value DOUBLE PRECISION,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (company_id, layer, question_id)
 );
@@ -273,7 +274,7 @@ CREATE TABLE IF NOT EXISTS team_profiles (
 CREATE TABLE IF NOT EXISTS team_traits (
   team_id TEXT NOT NULL REFERENCES team_profiles(id) ON DELETE CASCADE,
   dimension TEXT NOT NULL,
-  value REAL NOT NULL CHECK (value >= 0 AND value <= 1),
+  value DOUBLE PRECISION NOT NULL CHECK (value >= 0 AND value <= 1),
   PRIMARY KEY (team_id, dimension)
 );
 
@@ -285,6 +286,29 @@ CREATE TABLE IF NOT EXISTS team_needs (
   direction TEXT CHECK (direction IN ('higher','lower')),
   skill TEXT,
   note TEXT NOT NULL
+);
+
+-- (jobs is created before company_posts, which references it)
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  description TEXT NOT NULL,
+  responsibilities TEXT NOT NULL,      -- newline-separated list
+  experience_level TEXT NOT NULL,
+  employment_type TEXT NOT NULL,
+  location TEXT NOT NULL,
+  work_arrangement TEXT NOT NULL,
+  salary_min INTEGER,
+  salary_max INTEGER,
+  salary_currency TEXT DEFAULT 'EUR',
+  salary_period TEXT DEFAULT 'year',
+  deadline TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('draft','open','closed')),
+  team_id TEXT REFERENCES team_profiles(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS company_posts (
@@ -311,27 +335,6 @@ CREATE TABLE IF NOT EXISTS post_reactions (
 );
 
 -- ── Recruitment ──────────────────────────────────────────────────────────
-CREATE TABLE IF NOT EXISTS jobs (
-  id TEXT PRIMARY KEY,
-  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  summary TEXT NOT NULL,
-  description TEXT NOT NULL,
-  responsibilities TEXT NOT NULL,      -- newline-separated list
-  experience_level TEXT NOT NULL,
-  employment_type TEXT NOT NULL,
-  location TEXT NOT NULL,
-  work_arrangement TEXT NOT NULL,
-  salary_min INTEGER,
-  salary_max INTEGER,
-  salary_currency TEXT DEFAULT 'EUR',
-  salary_period TEXT DEFAULT 'year',
-  deadline TEXT,
-  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('draft','open','closed')),
-  team_id TEXT REFERENCES team_profiles(id) ON DELETE SET NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-);
 CREATE INDEX IF NOT EXISTS idx_jobs_company ON jobs(company_id, status);
 
 CREATE TABLE IF NOT EXISTS job_requirements (
@@ -492,4 +495,25 @@ CREATE TABLE IF NOT EXISTS deletion_requests (
   created_at TEXT NOT NULL,
   completed_at TEXT
 );
+
+-- ── Lock down Supabase's Data API ────────────────────────────────────────
+-- Supabase publishes tables through an auto-generated REST/GraphQL API that
+-- anyone with the project's public "anon" key can call. KINDVA never uses that
+-- API: the server connects as the table owner, which row-level security does
+-- not restrict. Enabling RLS with no policies, and revoking the API roles'
+-- privileges, means the API can read or change nothing. Safe to re-run; on a
+-- plain Postgres without those roles only the RLS step applies.
+DO $$
+DECLARE t record;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = current_schema() LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t.tablename);
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM anon', current_schema());
+  END IF;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA %I FROM authenticated', current_schema());
+  END IF;
+END $$;
 `;

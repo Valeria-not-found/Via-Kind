@@ -12,7 +12,7 @@ export const metadata = { title: "Edit profile" };
 
 export default async function EditProfile() {
   const user = await requireCandidate();
-  const c = getFullCandidate(user.candidateId)!;
+  const c = (await getFullCandidate(user.candidateId))!;
   return (
     <div className="mx-auto max-w-3xl">
       <Link href="/candidate/profile" className="mb-5 inline-flex items-center gap-1.5 text-[13.5px] text-ink-muted hover:text-navy"><ArrowLeft className="size-4" aria-hidden /> Your profile</Link>

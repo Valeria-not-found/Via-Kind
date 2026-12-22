@@ -8,7 +8,7 @@ export const metadata = { title: "Team profile" };
 export default async function TeamPage({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
   const { saved } = await searchParams;
   const user = await requireEmployer();
-  const t = getTeam(user.companyId);
+  const t = await getTeam(user.companyId);
   return (
     <>
       <PageHeader title="Team profile" description="Used for complementary recommendations. Visible to your hiring team only, never to candidates." actions={<LinkButton href="/employer/team/edit" variant="secondary">{t ? "Edit team profile" : "Create team profile"}</LinkButton>} />

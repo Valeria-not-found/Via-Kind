@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   poweredByHeader: false,
   devIndicators: false,
+  // Database drivers load native/WASM files at runtime; keep them out of the bundle.
+  serverExternalPackages: ["@electric-sql/pglite", "pg"],
   turbopack: {
     rules: {
       "*.css": {

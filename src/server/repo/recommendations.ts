@@ -10,10 +10,12 @@ export type OpenJob = JobRow & { company_name: string; company_slug: string; bra
 export interface JobMatch { job: OpenJob; match: MatchResult }
 
 /** All open jobs, each with its three-part match for this candidate. */
-export function jobMatchesForCandidate(candidate: FullCandidate): JobMatch[] {
+export async function jobMatchesForCandidate(candidate: FullCandidate): Promise<JobMatch[]> {
   const input = candidateToMatchInput(candidate);
-  return listOpenJobs().flatMap((job) => {
-    const e = employerMatchInput(job.company_id, job.id);
+  const jobs = await listOpenJobs();
+  const inputs = await Promise.all(jobs.map((job) => employerMatchInput(job.company_id, job.id)));
+  return jobs.flatMap((job, i) => {
+    const e = inputs[i];
     return e ? [{ job, match: computeMatch(input, e) }] : [];
   });
 }
@@ -42,13 +44,11 @@ export function categorise(matches: JobMatch[]) {
 export interface CandidateMatch { candidate: FullCandidate; match: MatchResult }
 
 /** Discoverable candidates matched against one job (or the company in general). */
-export function candidateMatchesForCompany(companyId: string, jobId?: string | null): CandidateMatch[] {
-  const e = employerMatchInput(companyId, jobId);
+export async function candidateMatchesForCompany(companyId: string, jobId?: string | null): Promise<CandidateMatch[]> {
+  const e = await employerMatchInput(companyId, jobId);
   if (!e) return [];
-  return listDiscoverableCandidateIds().flatMap((cid) => {
-    const c = getFullCandidate(cid);
-    return c ? [{ candidate: c, match: computeMatch(candidateToMatchInput(c), e) }] : [];
-  });
+  const candidates = await Promise.all((await listDiscoverableCandidateIds()).map((cid) => getFullCandidate(cid)));
+  return candidates.flatMap((c) => (c ? [{ candidate: c, match: computeMatch(candidateToMatchInput(c), e) }] : []));
 }
 
 export function categoriseCandidates(list: CandidateMatch[]) {
@@ -97,9 +97,9 @@ export interface FeedPost {
  * (industries, location, working-style fit, relevant open roles) and recency.
  * Popularity is deliberately NOT a ranking signal and like counts are not shown.
  */
-export function personalisedFeed(candidate: FullCandidate, userId: string, opts: { savedOnly?: boolean } = {}): FeedPost[] {
+export async function personalisedFeed(candidate: FullCandidate, userId: string, opts: { savedOnly?: boolean } = {}): Promise<FeedPost[]> {
   const db = getDb();
-  const rows = db.all<Omit<FeedPost, "reason" | "score">>(
+  const rows = await db.all<Omit<FeedPost, "reason" | "score">>(
     `SELECT p.id, p.company_id, c.name AS company_name, c.slug AS company_slug, c.brand_color, c.industry, c.location,
             p.kind, p.title, p.body, p.media_style, p.media_caption, p.is_video, p.job_id, j.title AS job_title, p.created_at,
             EXISTS(SELECT 1 FROM post_reactions r WHERE r.post_id = p.id AND r.user_id = ? AND r.kind = 'like') AS liked,
@@ -111,7 +111,7 @@ export function personalisedFeed(candidate: FullCandidate, userId: string, opts:
     ...(opts.savedOnly ? [userId] : []),
   );
 
-  const matches = jobMatchesForCandidate(candidate);
+  const matches = await jobMatchesForCandidate(candidate);
   const bestByCompany = new Map<string, JobMatch>();
   for (const jm of matches) {
     const cur = bestByCompany.get(jm.job.company_id);

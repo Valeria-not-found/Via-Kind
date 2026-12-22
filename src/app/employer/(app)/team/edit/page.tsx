@@ -9,7 +9,7 @@ export const metadata = { title: "Edit team profile" };
 
 export default async function TeamEdit() {
   const user = await requireEmployer();
-  const t = getTeam(user.companyId);
+  const t = await getTeam(user.companyId);
   return (
     <div className="mx-auto max-w-3xl">
       <Link href="/employer/team" className="mb-5 inline-flex items-center gap-1.5 text-[13.5px] text-ink-muted hover:text-navy"><ArrowLeft className="size-4" aria-hidden /> Team profile</Link>

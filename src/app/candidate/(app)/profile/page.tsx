@@ -9,7 +9,7 @@ export const metadata = { title: "Profile" };
 
 export default async function ProfilePage() {
   const user = await requireCandidate();
-  const c = getFullCandidate(user.candidateId)!;
+  const c = (await getFullCandidate(user.candidateId))!;
   const comp = profileCompleteness(c);
   const published = c.profile.status === "published";
   return (

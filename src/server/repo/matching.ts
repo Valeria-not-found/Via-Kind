@@ -35,27 +35,27 @@ export function candidateToMatchInput(c: FullCandidate): CandidateMatchInput {
   };
 }
 
-export function employerMatchInput(companyId: string, jobId?: string | null): EmployerMatchInput | null {
-  const company = getCompany(companyId);
+export async function employerMatchInput(companyId: string, jobId?: string | null): Promise<EmployerMatchInput | null> {
+  const company = await getCompany(companyId);
   if (!company) return null;
-  const job = jobId ? getJob(jobId) : undefined;
-  const team = getTeam(company.id, job?.team_id ?? null);
+  const job = jobId ? await getJob(jobId) : undefined;
+  const team = await getTeam(company.id, job?.team_id ?? null);
   return {
     companyId: company.id,
     companyName: company.name,
-    valued: loadPreferences("company_valued", company.id),
-    current: loadPreferences("company_current", company.id),
-    jobOverrides: job ? loadPreferences("job", job.id) : undefined,
-    opportunities: getCompanyOpportunities(company.id),
+    valued: await loadPreferences("company_valued", company.id),
+    current: await loadPreferences("company_current", company.id),
+    jobOverrides: job ? await loadPreferences("job", job.id) : undefined,
+    opportunities: await getCompanyOpportunities(company.id),
     job: job
       ? {
           id: job.id,
           title: job.title,
-          requirements: getRequirements(job.id).map((r) => ({ kind: r.kind, name: r.name, required: !!r.required })),
+          requirements: (await getRequirements(job.id)).map((r) => ({ kind: r.kind, name: r.name, required: !!r.required })),
           workArrangement: job.work_arrangement as WorkArrangement,
           employmentType: job.employment_type as EmploymentType,
           location: job.location,
-          opportunities: getJobOpportunities(job.id),
+          opportunities: await getJobOpportunities(job.id),
         }
       : undefined,
     team: teamToMatchInput(team),
@@ -63,15 +63,15 @@ export function employerMatchInput(companyId: string, jobId?: string | null): Em
 }
 
 /** Computes a match on demand. Results are derived, never stored as a hidden score. */
-export function matchFor(candidateId: string, companyId: string, jobId?: string | null): MatchResult | null {
-  const c = getFullCandidate(candidateId);
-  const e = employerMatchInput(companyId, jobId);
+export async function matchFor(candidateId: string, companyId: string, jobId?: string | null): Promise<MatchResult | null> {
+  const c = await getFullCandidate(candidateId);
+  const e = await employerMatchInput(companyId, jobId);
   if (!c || !e) return null;
   return computeMatch(candidateToMatchInput(c), e);
 }
 
-export function matchWithCandidate(c: FullCandidate, companyId: string, jobId?: string | null): MatchResult | null {
-  const e = employerMatchInput(companyId, jobId);
+export async function matchWithCandidate(c: FullCandidate, companyId: string, jobId?: string | null): Promise<MatchResult | null> {
+  const e = await employerMatchInput(companyId, jobId);
   if (!e) return null;
   return computeMatch(candidateToMatchInput(c), e);
 }

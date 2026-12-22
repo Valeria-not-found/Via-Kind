@@ -5,8 +5,8 @@ import { markAllNotificationsReadAction, openNotificationAction } from "@/app/ac
 import { Button, Card, EmptyState, PageHeader } from "@/components/ui";
 import { formatRelative } from "@/lib/format";
 
-export function NotificationsScreen({ userId, settingsHref }: { userId: string; settingsHref: string }) {
-  const items = listNotifications(userId);
+export async function NotificationsScreen({ userId, settingsHref }: { userId: string; settingsHref: string }) {
+  const items = await listNotifications(userId);
   const unread = items.filter((n) => !n.read_at).length;
   return (
     <>

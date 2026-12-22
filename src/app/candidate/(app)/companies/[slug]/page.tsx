@@ -11,19 +11,21 @@ import { explainMatch } from "@/lib/matching/explain";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  return { title: getCompany(slug)?.name ?? "Company" };
+  return { title: (await getCompany(slug))?.name ?? "Company" };
 }
 
 export default async function CompanyForCandidate({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const user = await requireCandidate();
-  const co = getCompany(slug);
-  const c = getFullCandidate(user.candidateId)!;
+  const co = await getCompany(slug);
+  const c = (await getFullCandidate(user.candidateId))!;
   if (!co || (co.status !== "published" && c.profile.employer_company_id !== co.id)) notFound();
-  const jobs = listJobs(co.id);
-  const v = valuedValues(co.id);
-  const cur = valuedValues(co.id, "company_current");
-  const culture = matchWithCandidate(c, co.id, null);
+  const jobs = await listJobs(co.id);
+  const v = await valuedValues(co.id);
+  const cur = await valuedValues(co.id, "company_current");
+  const culture = await matchWithCandidate(c, co.id, null);
+  const jobMatches = await Promise.all(jobs.map((j) => matchWithCandidate(c, co.id, j.id)));
+  const posts = await listCompanyPosts(co.id);
   const ex = culture && explainMatch(culture, { perspective: "candidate", candidateName: c.profile.full_name, companyName: co.name });
   return (
     <div className="flex flex-col gap-6">
@@ -41,15 +43,15 @@ export default async function CompanyForCandidate({ params }: { params: Promise<
         </Card>
       )}
       <div className="grid gap-6 lg:grid-cols-2">
-        <CompanyAbout c={co} opportunities={getCompanyOpportunities(co.id)} />
+        <CompanyAbout c={co} opportunities={await getCompanyOpportunities(co.id)} />
         <ValuesVsReality valued={v.values} current={cur.values} importance={v.importance} note={co.reality_note} />
       </div>
       <section aria-labelledby="roles-h">
         <SectionTitle id="roles-h">Open roles</SectionTitle>
         {jobs.length === 0 ? <p className="text-[14px] text-ink-muted">No open roles right now.</p> : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {jobs.map((j) => {
-              const m = matchWithCandidate(c, co.id, j.id) ?? undefined;
+            {jobs.map((j, i) => {
+              const m = jobMatches[i] ?? undefined;
               return <JobCard key={j.id} job={{ ...j, company_name: co.name, brand_color: co.brand_color }} match={m} />;
             })}
           </div>
@@ -57,7 +59,7 @@ export default async function CompanyForCandidate({ params }: { params: Promise<
       </section>
       <section aria-labelledby="posts-h">
         <SectionTitle id="posts-h">Posts</SectionTitle>
-        <PostGrid posts={listCompanyPosts(co.id)} color={co.brand_color} />
+        <PostGrid posts={posts} color={co.brand_color} />
       </section>
     </div>
   );

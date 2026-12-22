@@ -7,9 +7,9 @@
 | Framework | Next.js 16 (App Router, Server Components, Server Actions), React 19, TypeScript | One codebase for UI and server logic; data never has to be exposed through a public API |
 | Styling | Tailwind CSS v4 with brand tokens in `src/app/globals.css` | Consistent design system: ivory, navy, blue, lavender, sage; Manrope and Inter |
 | Validation | Zod (server side, in every action) | Client checks are for UX only; the server re-validates everything |
-| Storage (prototype) | SQLite through `node:sqlite` (`data/kindva.db`) | Zero set-up and no external services; seeded automatically |
-| Storage (planned) | Postgres on Supabase: `supabase/migrations/0001_init.sql` | Managed auth, row-level security, private object storage |
-| Tests | Vitest (unit), Playwright (end-to-end), PGlite (RLS checks) | |
+| Storage (local) | PostgreSQL via PGlite, in-process (`data/pglite`) | Zero set-up; seeded automatically; the same SQL dialect as production |
+| Storage (production) | Supabase or any PostgreSQL 15+, via `DATABASE_URL` and the `pg` driver | Managed, backed-up Postgres; see docs/SUPABASE.md |
+| Tests | Vitest (unit, incl. transactions on both drivers), Playwright (end-to-end), PGlite (RLS checks) | |
 
 ## Folder layout
 
@@ -63,18 +63,21 @@ e2e/                      Playwright journeys A–F
 - **Export:** `/candidate/privacy/export` returns the candidate's data as JSON.
 - **Deletion:** candidates can delete their check-ins, their interview data, or their whole account. Account deletion anonymises the user row, withdraws open applications and deletes profile data. Demo accounts are protected.
 
-## Moving to Supabase
+## Database
 
-`supabase/migrations/0001_init.sql` mirrors the SQLite schema with:
-- uuid keys;
-- `users.id` referencing `auth.users`, so Supabase Auth replaces the prototype's sessions, tokens and outbox;
-- `timestamptz`, `boolean` and `jsonb` types;
-- **row-level security on every table**.
+`src/server/db/index.ts` is the only module that talks to the database. Every query uses bound parameters (`?`, converted to `$1, $2, …`). It has two drivers with one SQL dialect:
 
-Two security-barrier views give employers a filtered window:
-- `employer_candidate_profiles` (contact and unshared sections are nulled);
-- `shared_checkin_summaries` (no answers or private notes).
+- **`DATABASE_URL` set:** a connection pool to PostgreSQL through `pg` (Supabase, or any Postgres 15+). TLS is verified as configured in the connection string; a provider CA can be supplied in `DATABASE_SSL_CA`. Verification is never switched off in code.
+- **Otherwise:** PGlite, a full Postgres compiled to WebAssembly that runs inside the Node process and stores data in `data/pglite`.
 
-`npm run test:rls` applies the migration to an in-memory Postgres (PGlite) with a stubbed `auth` schema and runs 18 access checks. For example: an employer cannot read questionnaire answers, check-ins or unshared sections; withdrawing an application revokes access; another company sees nothing.
+Transactions use `db.tx(async () => …)`. Queries made anywhere inside the callback join the transaction automatically (through `AsyncLocalStorage`), nested calls join the outer one, and any error rolls back everything.
 
-The migration has **not** been run against a live Supabase project, and the app still uses SQLite. Switching means rewriting `src/server/db` and `src/server/repo` to use the Supabase client, with server-side calls using the user's JWT so that RLS applies.
+The schema lives in `src/server/db/schema.ts`. `npm run db:migration` writes the same SQL to `supabase/migrations/0001_init.sql`, and a unit test fails if the two differ. The schema:
+- is idempotent, and the app applies it on start-up unless `KINDVA_SKIP_SCHEMA=1`;
+- **enables row-level security on every table and revokes all privileges from Supabase's `anon` and `authenticated` roles**. Supabase's auto-generated Data API therefore cannot read or change anything, even with the public anon key. KINDVA connects as the table owner, which row-level security does not restrict.
+
+Demo data is seeded automatically into an empty local database. On a real database it is seeded only with `KINDVA_SEED_DEMO=1`.
+
+## Next step: Supabase Auth
+
+Sign-in is still KINDVA's own (scrypt passwords, hashed session tokens). `supabase/future/supabase-auth-rls.sql` is the planned schema for moving to Supabase Auth: uuid ids referencing `auth.users`, plus row-level security policies per user, with security-barrier views for employers. `npm run test:rls` applies it to PGlite with a stubbed `auth` schema and runs 18 access checks. For example, an employer cannot read questionnaire answers, check-ins or unshared sections, and withdrawing an application revokes access. With Supabase Auth, the server would query with the user's JWT so those policies apply as a second layer of defence.

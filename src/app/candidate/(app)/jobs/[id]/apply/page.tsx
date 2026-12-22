@@ -14,13 +14,13 @@ export const metadata = { title: "Apply" };
 export default async function ApplyPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await requireCandidate();
-  const j = getJob(id);
+  const j = await getJob(id);
   if (!j || j.status !== "open") notFound();
-  const co = getCompany(j.company_id)!;
+  const co = (await getCompany(j.company_id))!;
   if (co.status !== "published") notFound();
-  const app = getDb().get<{ id: string; status: string }>("SELECT id, status FROM applications WHERE job_id = ? AND candidate_id = ?", j.id, user.candidateId);
+  const app = await getDb().get<{ id: string; status: string }>("SELECT id, status FROM applications WHERE job_id = ? AND candidate_id = ?", j.id, user.candidateId);
   if (app && app.status !== "withdrawn") redirect(`/candidate/applications#${app.id}`);
-  const c = getFullCandidate(user.candidateId)!;
+  const c = (await getFullCandidate(user.candidateId))!;
   const has: Record<ProfileSection, boolean> = {
     intro: !!c.profile.intro,
     ai_summary: !!c.profile.ai_summary && !!c.profile.ai_summary_approved_at,

@@ -18,18 +18,18 @@ export const metadata = { title: "Candidate" };
 export default async function EmployerCandidatePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ job?: string }> }) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const user = await requireEmployer();
-  const access = employerAccess(user.companyId, id);
+  const access = await employerAccess(user.companyId, id);
   if (!access) notFound();
-  const c = getFullCandidate(id)!;
-  const company = getCompany(user.companyId)!;
-  const apps = listApplicationsForCompany(company.id).filter((a) => a.candidate_id === id);
-  const jobs = listJobs(company.id, { includeDraft: true });
+  const c = (await getFullCandidate(id))!;
+  const company = (await getCompany(user.companyId))!;
+  const apps = (await listApplicationsForCompany(company.id)).filter((a) => a.candidate_id === id);
+  const jobs = await listJobs(company.id, { includeDraft: true });
   const jobId = jobs.find((j) => j.id === sp.job)?.id ?? apps[0]?.job_id ?? null;
   const job = jobs.find((j) => j.id === jobId);
-  const match = matchWithCandidate(c, company.id, jobId);
-  const isSaved = !!getDb().get("SELECT 1 FROM saved_candidates WHERE company_id = ? AND candidate_id = ?", company.id, id);
-  logAccess(user.id, company.id, id, access.applicant ? "viewed_application_profile" : "viewed_profile");
-  const conv = getDb().get<{ id: string }>("SELECT id FROM conversations WHERE company_id = ? AND candidate_id = ? ORDER BY last_message_at DESC LIMIT 1", company.id, id);
+  const match = await matchWithCandidate(c, company.id, jobId);
+  const isSaved = !!await getDb().get("SELECT 1 FROM saved_candidates WHERE company_id = ? AND candidate_id = ?", company.id, id);
+  await logAccess(user.id, company.id, id, access.applicant ? "viewed_application_profile" : "viewed_profile");
+  const conv = await getDb().get<{ id: string }>("SELECT id FROM conversations WHERE company_id = ? AND candidate_id = ? ORDER BY last_message_at DESC LIMIT 1", company.id, id);
 
   return (
     <>

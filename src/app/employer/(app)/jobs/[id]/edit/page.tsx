@@ -11,9 +11,9 @@ export const metadata = { title: "Edit role" };
 export default async function EditJobPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await requireEmployer();
-  const j = getJob(id);
+  const j = await getJob(id);
   if (!j || j.company_id !== user.companyId) notFound();
-  const prefs = loadPreferences("job", j.id);
+  const prefs = await loadPreferences("job", j.id);
   const overrides: Partial<Record<DimensionKey, { value: number; importance: Importance }>> = {};
   for (const [k, p] of Object.entries(prefs)) if (p && p.value != null) overrides[k as DimensionKey] = { value: p.value, importance: p.importance ?? "important" };
   return (
@@ -21,7 +21,7 @@ export default async function EditJobPage({ params }: { params: Promise<{ id: st
       <PageHeader eyebrow="Jobs" title={`Edit: ${j.title}`} />
       <JobForm
         done="/employer/jobs/:id?saved=1"
-        companyValues={valuedValues(user.companyId).values}
+        companyValues={(await valuedValues(user.companyId)).values}
         initial={{
           id: j.id,
           fields: {
@@ -29,9 +29,9 @@ export default async function EditJobPage({ params }: { params: Promise<{ id: st
             experienceLevel: j.experience_level, employmentType: j.employment_type, location: j.location, workArrangement: j.work_arrangement,
             salaryMin: j.salary_min?.toString() ?? "", salaryMax: j.salary_max?.toString() ?? "", salaryPeriod: j.salary_period ?? "year", deadline: j.deadline ?? "",
           },
-          requirements: getRequirements(j.id).map((r) => ({ kind: r.kind, name: r.name, required: !!r.required })),
+          requirements: (await getRequirements(j.id)).map((r) => ({ kind: r.kind, name: r.name, required: !!r.required })),
           overrides,
-          opportunities: getJobOpportunities(j.id),
+          opportunities: await getJobOpportunities(j.id),
         }}
       />
     </div>

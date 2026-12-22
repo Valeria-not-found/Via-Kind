@@ -22,21 +22,22 @@ const ACTION_LABEL: Record<string, string> = {
 
 export default async function PrivacyPage() {
   const user = await requireCandidate();
-  const c = getFullCandidate(user.candidateId)!;
+  const c = (await getFullCandidate(user.candidateId))!;
   const db = getDb();
-  const apps = listApplicationsForCandidate(user.candidateId).filter((a) => a.status !== "withdrawn");
-  const log = db.all<{ company: string | null; brand_color: string | null; action: string; created_at: string }>(
+  const apps = (await listApplicationsForCandidate(user.candidateId)).filter((a) => a.status !== "withdrawn");
+  const sharedById = Object.fromEntries(await Promise.all(apps.map(async (a) => [a.id, await getSharedSections(a.id)] as const)));
+  const log = await db.all<{ company: string | null; brand_color: string | null; action: string; created_at: string }>(
     "SELECT co.name AS company, co.brand_color, l.action, l.created_at FROM data_access_log l LEFT JOIN companies co ON co.id = l.company_id WHERE l.candidate_id = ? ORDER BY l.created_at DESC LIMIT 30",
     user.candidateId,
   );
-  const consents = db.all<{ purpose: string; granted: number; details: string | null; created_at: string }>("SELECT purpose, granted, details, created_at FROM consent_records WHERE user_id = ? ORDER BY created_at DESC LIMIT 20", user.id);
-  const counts = db.get<{ answers: number; checkins: number; interviews: number; messages: number }>(
+  const consents = await db.all<{ purpose: string; granted: number; details: string | null; created_at: string }>("SELECT purpose, granted, details, created_at FROM consent_records WHERE user_id = ? ORDER BY created_at DESC LIMIT 20", user.id);
+  const counts = (await db.get<{ answers: number; checkins: number; interviews: number; messages: number }>(
     `SELECT (SELECT COUNT(*) FROM questionnaire_answers WHERE candidate_id = ?) AS answers,
             (SELECT COUNT(*) FROM checkins WHERE candidate_id = ?) AS checkins,
             (SELECT COUNT(*) FROM interview_sessions WHERE candidate_id = ?) AS interviews,
             (SELECT COUNT(*) FROM messages WHERE sender_user_id = ?) AS messages`,
     user.candidateId, user.candidateId, user.candidateId, user.id,
-  )!;
+  ))!;
   const visible = PROFILE_SECTIONS.filter((s) => c.visibility[s]);
   const discoverable = c.profile.status === "published" && c.profile.employment_status === "seeking";
 
@@ -57,7 +58,7 @@ export default async function PrivacyPage() {
                   <CompanyMark name={a.company_name} color={a.brand_color} size={30} />
                   <div className="min-w-0 flex-1">
                     <p className="text-[14px] font-medium">{a.company_name} · {a.job_title}</p>
-                    <p className="text-[12.5px] text-ink-muted">{getSharedSections(a.id).map((s) => SECTION_LABEL[s]).join(", ")}</p>
+                    <p className="text-[12.5px] text-ink-muted">{sharedById[a.id].map((s) => SECTION_LABEL[s]).join(", ")}</p>
                   </div>
                   <StatusBadge status={a.status} />
                   <Link href={`/candidate/applications#${a.id}`} className="kv-link text-[13px]">Manage</Link>

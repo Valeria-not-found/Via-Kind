@@ -10,8 +10,8 @@ export const metadata = { title: "Settings" };
 export default async function EmployerSettings({ searchParams }: { searchParams: Promise<{ saved?: string }> }) {
   const { saved } = await searchParams;
   const user = await requireEmployer();
-  const c = getCompany(user.companyId)!;
-  const members = getDb().all<{ full_name: string; email: string; role: string }>(
+  const c = (await getCompany(user.companyId))!;
+  const members = await getDb().all<{ full_name: string; email: string; role: string }>(
     "SELECT u.full_name, u.email, m.role FROM company_members m JOIN users u ON u.id = m.user_id WHERE m.company_id = ? ORDER BY m.created_at",
     c.id,
   );

@@ -13,15 +13,15 @@ export const metadata = { title: "Growth" };
 export default async function GrowthPage({ searchParams }: { searchParams: Promise<{ done?: string }> }) {
   const { done } = await searchParams;
   const user = await requireCandidate();
-  const p = getCandidateRow(user.candidateId)!;
+  const p = (await getCandidateRow(user.candidateId))!;
   const db = getDb();
-  const company = p.employer_company_id ? getCompany(p.employer_company_id) : undefined;
+  const company = p.employer_company_id ? await getCompany(p.employer_company_id) : undefined;
   const period = new Date().toISOString().slice(0, 7);
-  const checkins = db.all<{ id: string; period: string; answers_json: string; private_note: string | null; shared_summary: string | null; shared_at: string | null }>(
+  const checkins = await db.all<{ id: string; period: string; answers_json: string; private_note: string | null; shared_summary: string | null; shared_at: string | null }>(
     "SELECT id, period, answers_json, private_note, shared_summary, shared_at FROM checkins WHERE candidate_id = ? ORDER BY period DESC",
     user.candidateId,
   );
-  const goals = db.all<{ id: string; title: string; progress: number; status: string }>("SELECT id, title, progress, status FROM personal_goals WHERE candidate_id = ? ORDER BY status = 'done', created_at", user.candidateId);
+  const goals = await db.all<{ id: string; title: string; progress: number; status: string }>("SELECT id, title, progress, status FROM personal_goals WHERE candidate_id = ? ORDER BY status = 'done', created_at", user.candidateId);
   const thisMonth = checkins.find((c) => c.period === period);
   const employed = p.employment_status === "employed";
   const scales = CHECKIN_QUESTIONS.filter((q) => q.type === "scale");

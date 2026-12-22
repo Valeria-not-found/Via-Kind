@@ -15,10 +15,10 @@ const STATUS_TEXT = { open: "Open", draft: "Draft", closed: "Closed" } as const;
 
 export default async function JobsPage() {
   const user = await requireEmployer();
-  const jobs = listJobs(user.companyId, { includeClosed: true, includeDraft: true });
+  const jobs = await listJobs(user.companyId, { includeClosed: true, includeDraft: true });
   const counts = new Map(
-    getDb()
-      .all<{ job_id: string; n: number; fresh: number }>("SELECT job_id, COUNT(*) AS n, SUM(status = 'submitted') AS fresh FROM applications WHERE status != 'withdrawn' GROUP BY job_id")
+    (await getDb()
+      .all<{ job_id: string; n: number; fresh: number }>("SELECT job_id, COUNT(*) AS n, COUNT(*) FILTER (WHERE status = 'submitted') AS fresh FROM applications WHERE status != 'withdrawn' GROUP BY job_id"))
       .map((r) => [r.job_id, r]),
   );
   return (

@@ -33,27 +33,27 @@ export async function registerAction(_: FormState, form: FormData): Promise<Form
   if (!parsed.success) return { fieldErrors: zodErrors(parsed.error) };
   const d = parsed.data;
   const db = getDb();
-  if (db.get("SELECT 1 FROM users WHERE email = ?", d.email)) return { fieldErrors: { email: m.auth.emailTaken } };
+  if (await db.get("SELECT 1 FROM users WHERE email = ?", d.email)) return { fieldErrors: { email: m.auth.emailTaken } };
 
   const userId = id();
   const t = now();
-  db.tx(() => {
-    db.run("INSERT INTO users (id,email,password_hash,role,full_name,created_at) VALUES (?,?,?,?,?,?)", userId, d.email, hashPassword(d.password), d.role, d.fullName, t);
-    db.run("INSERT INTO account_settings (user_id, updated_at) VALUES (?,?)", userId, t);
-    db.run("INSERT INTO consent_records (id,user_id,purpose,granted,details,created_at) VALUES (?,?,?,?,?,?)", id(), userId, "account_terms", 1, "Store profile information to provide the service", t);
+  await db.tx(async () => {
+    await db.run("INSERT INTO users (id,email,password_hash,role,full_name,created_at) VALUES (?,?,?,?,?,?)", userId, d.email, hashPassword(d.password), d.role, d.fullName, t);
+    await db.run("INSERT INTO account_settings (user_id, updated_at) VALUES (?,?)", userId, t);
+    await db.run("INSERT INTO consent_records (id,user_id,purpose,granted,details,created_at) VALUES (?,?,?,?,?,?)", id(), userId, "account_terms", 1, "Store profile information to provide the service", t);
     if (d.role === "candidate") {
-      db.run("INSERT INTO candidate_profiles (id,user_id,contact_email,created_at,updated_at) VALUES (?,?,?,?,?)", id(), userId, d.email, t, t);
+      await db.run("INSERT INTO candidate_profiles (id,user_id,contact_email,created_at,updated_at) VALUES (?,?,?,?,?)", id(), userId, d.email, t, t);
     } else {
       const companyId = id();
       let slug = slugify(d.companyName!);
-      if (db.get("SELECT 1 FROM companies WHERE slug = ?", slug)) slug = `${slug}-${companyId.slice(0, 6)}`;
-      db.run("INSERT INTO companies (id,name,slug,contact_email,created_at,updated_at) VALUES (?,?,?,?,?,?)", companyId, d.companyName, slug, d.email, t, t);
-      db.run("INSERT INTO company_members (company_id,user_id,role,created_at) VALUES (?,?,?,?)", companyId, userId, "owner", t);
+      if (await db.get("SELECT 1 FROM companies WHERE slug = ?", slug)) slug = `${slug}-${companyId.slice(0, 6)}`;
+      await db.run("INSERT INTO companies (id,name,slug,contact_email,created_at,updated_at) VALUES (?,?,?,?,?,?)", companyId, d.companyName, slug, d.email, t, t);
+      await db.run("INSERT INTO company_members (company_id,user_id,role,created_at) VALUES (?,?,?,?)", companyId, userId, "owner", t);
     }
   });
 
-  const token = issueToken(userId, "verify_email");
-  sendSimulatedEmail(d.email, "Verify your KINDVA email address", `Hi ${d.fullName}, please confirm your email address.`, `/verify-email?token=${token}`);
+  const token = await issueToken(userId, "verify_email");
+  await sendSimulatedEmail(d.email, "Verify your KINDVA email address", `Hi ${d.fullName}, please confirm your email address.`, `/verify-email?token=${token}`);
   await createSession(userId);
   redirect(d.role === "candidate" ? "/candidate/onboarding/basics" : "/employer/onboarding/company");
 }
@@ -62,7 +62,7 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
   const parsed = loginSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { fieldErrors: zodErrors(parsed.error) };
   if (!rateLimit(await clientKey(`login:${parsed.data.email}`), 8)) return { error: m.auth.rateLimited };
-  const user = getDb().get<{ id: string; password_hash: string; role: string }>(
+  const user = await getDb().get<{ id: string; password_hash: string; role: string }>(
     "SELECT id, password_hash, role FROM users WHERE email = ? AND deleted_at IS NULL",
     parsed.data.email,
   );
@@ -76,7 +76,7 @@ export async function loginAction(_: FormState, form: FormData): Promise<FormSta
 
 export async function demoLoginAction(form: FormData) {
   const email = String(form.get("email") ?? "");
-  const user = getDb().get<{ id: string; role: string }>("SELECT id, role FROM users WHERE email = ? AND is_demo = 1 AND deleted_at IS NULL", email);
+  const user = await getDb().get<{ id: string; role: string }>("SELECT id, role FROM users WHERE email = ? AND is_demo = 1 AND deleted_at IS NULL", email);
   if (!user) redirect("/login?error=demo");
   await createSession(user.id);
   redirect(user.role === "candidate" ? "/candidate" : "/employer");
@@ -91,10 +91,10 @@ export async function forgotPasswordAction(_: FormState, form: FormData): Promis
   const parsed = emailSchema.safeParse(form.get("email"));
   if (!parsed.success) return { fieldErrors: { email: parsed.error.issues[0].message } };
   if (!rateLimit(await clientKey("forgot"), 5)) return { error: m.auth.rateLimited };
-  const user = getDb().get<{ id: string; full_name: string }>("SELECT id, full_name FROM users WHERE email = ? AND deleted_at IS NULL", parsed.data);
+  const user = await getDb().get<{ id: string; full_name: string }>("SELECT id, full_name FROM users WHERE email = ? AND deleted_at IS NULL", parsed.data);
   if (user) {
-    const token = issueToken(user.id, "reset_password");
-    sendSimulatedEmail(parsed.data, "Reset your KINDVA password", `Hi ${user.full_name}, use this link within one hour to choose a new password.`, `/reset-password?token=${token}`);
+    const token = await issueToken(user.id, "reset_password");
+    await sendSimulatedEmail(parsed.data, "Reset your KINDVA password", `Hi ${user.full_name}, use this link within one hour to choose a new password.`, `/reset-password?token=${token}`);
   }
   // Same response whether or not the account exists (no account enumeration).
   return { ok: true, message: m.auth.forgotSent };
@@ -103,19 +103,19 @@ export async function forgotPasswordAction(_: FormState, form: FormData): Promis
 export async function resetPasswordAction(_: FormState, form: FormData): Promise<FormState> {
   const pw = passwordSchema.safeParse(form.get("password"));
   if (!pw.success) return { fieldErrors: { password: pw.error.issues[0].message } };
-  const userId = consumeToken(String(form.get("token") ?? ""), "reset_password");
+  const userId = await consumeToken(String(form.get("token") ?? ""), "reset_password");
   if (!userId) return { error: "This reset link is invalid or has expired. Please request a new one." };
   const db = getDb();
-  db.run("UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(pw.data), userId);
-  db.run("DELETE FROM sessions WHERE user_id = ?", userId); // sign out everywhere
+  await db.run("UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(pw.data), userId);
+  await db.run("DELETE FROM sessions WHERE user_id = ?", userId); // sign out everywhere
   return { ok: true, message: m.auth.resetDone };
 }
 
 export async function resendVerificationAction() {
   const user = await getCurrentUser();
   if (!user || user.emailVerified) return;
-  const token = issueToken(user.id, "verify_email");
-  sendSimulatedEmail(user.email, "Verify your KINDVA email address", "Please confirm your email address.", `/verify-email?token=${token}`);
+  const token = await issueToken(user.id, "verify_email");
+  await sendSimulatedEmail(user.email, "Verify your KINDVA email address", "Please confirm your email address.", `/verify-email?token=${token}`);
   redirect("/dev/outbox");
 }
 
@@ -123,18 +123,18 @@ export async function changePasswordAction(_: FormState, form: FormData): Promis
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (user.isDemo) return { error: `Demo account passwords can't be changed (the demo password is “${DEMO_PASSWORD}”).` };
-  const row = getDb().get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", user.id)!;
+  const row = (await getDb().get<{ password_hash: string }>("SELECT password_hash FROM users WHERE id = ?", user.id))!;
   if (!verifyPassword(String(form.get("current") ?? ""), row.password_hash)) return { fieldErrors: { current: "Your current password is incorrect." } };
   const pw = passwordSchema.safeParse(form.get("password"));
   if (!pw.success) return { fieldErrors: { password: pw.error.issues[0].message } };
-  getDb().run("UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(pw.data), user.id);
+  await getDb().run("UPDATE users SET password_hash = ? WHERE id = ?", hashPassword(pw.data), user.id);
   return { ok: true, message: "Password updated." };
 }
 
 export async function signOutEverywhereAction() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
-  getDb().run("DELETE FROM sessions WHERE user_id = ?", user.id);
+  await getDb().run("DELETE FROM sessions WHERE user_id = ?", user.id);
   await destroySession();
   redirect("/login");
 }

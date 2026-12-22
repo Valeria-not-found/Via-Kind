@@ -10,17 +10,17 @@ import { m } from "@/lib/i18n";
 
 export default async function EmployerLayout({ children }: { children: React.ReactNode }) {
   const user = await requireEmployer();
-  const company = getCompany(user.companyId)!;
-  const newApps = getDb().get<{ n: number }>(
+  const company = (await getCompany(user.companyId))!;
+  const newApps = (await getDb().get<{ n: number }>(
     "SELECT COUNT(*) AS n FROM applications a JOIN jobs j ON j.id = a.job_id WHERE j.company_id = ? AND a.status = 'submitted'",
     company.id,
-  )!.n;
+  ))!.n;
   const nav: NavItem[] = [
     { href: "/employer", label: m.nav.overview, icon: <LayoutDashboard />, exact: true },
     { href: "/employer/jobs", label: m.nav.jobs, icon: <Briefcase /> },
     { href: "/employer/candidates", label: m.nav.candidates, icon: <Users /> },
     { href: "/employer/applications", label: m.nav.applications, icon: <FileText />, badge: newApps },
-    { href: "/employer/messages", label: m.nav.messages, icon: <MessageCircle />, badge: unreadMessageCount(user) },
+    { href: "/employer/messages", label: m.nav.messages, icon: <MessageCircle />, badge: await unreadMessageCount(user) },
   ];
   const secondary: NavItem[] = [
     { href: "/employer/company", label: m.nav.company, icon: <Building2 /> },
@@ -37,7 +37,7 @@ export default async function EmployerLayout({ children }: { children: React.Rea
       user={{ name: user.fullName, subtitle: `${roleLabel} · ${company.name}` }}
       company={{ name: company.name, color: company.brand_color }}
       notificationsHref="/employer/notifications"
-      unreadNotifications={unreadNotificationCount(user.id)}
+      unreadNotifications={await unreadNotificationCount(user.id)}
       home="/employer"
       banner={!user.emailVerified ? <VerifyBanner /> : undefined}
     >

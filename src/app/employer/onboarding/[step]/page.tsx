@@ -18,7 +18,7 @@ export default async function EmployerOnboardingStep({ params }: { params: Promi
   const def = EMPLOYER_STEPS.find((s) => s.slug === step);
   if (!def) notFound();
   const user = await requireEmployer();
-  const c = getCompany(user.companyId)!;
+  const c = (await getCompany(user.companyId))!;
   const nextSlug = (EMPLOYER_STEPS as readonly { slug: string }[])[def.n]?.slug;
   const next = nextSlug ? `/employer/onboarding/${nextSlug}` : "/employer";
   const header = <StepHeader n={def.n} total={EMPLOYER_STEPS.length} title={def.title} intro={def.intro} />;
@@ -35,11 +35,11 @@ export default async function EmployerOnboardingStep({ params }: { params: Promi
       return (
         <>
           {header}
-          <DnaEditor mode="valued" initial={getDnaAnswers(c.id, "valued")} initialOpportunities={getCompanyOpportunities(c.id)} next={next} />
+          <DnaEditor mode="valued" initial={await getDnaAnswers(c.id, "valued")} initialOpportunities={await getCompanyOpportunities(c.id)} next={next} />
         </>
       );
     case "priorities": {
-      const v = valuedValues(c.id);
+      const v = await valuedValues(c.id);
       return (
         <>
           {header}
@@ -51,11 +51,11 @@ export default async function EmployerOnboardingStep({ params }: { params: Promi
       return (
         <>
           {header}
-          <DnaEditor mode="current" initial={getDnaAnswers(c.id, "current")} valued={getDnaAnswers(c.id, "valued")} initialNote={c.reality_note ?? ""} next={next} />
+          <DnaEditor mode="current" initial={await getDnaAnswers(c.id, "current")} valued={await getDnaAnswers(c.id, "valued")} initialNote={c.reality_note ?? ""} next={next} />
         </>
       );
     case "team": {
-      const t = getTeam(c.id);
+      const t = await getTeam(c.id);
       return (
         <>
           {header}
@@ -82,7 +82,7 @@ export default async function EmployerOnboardingStep({ params }: { params: Promi
           </Notice>
           <JobForm
             done="/employer/jobs/:id?created=1"
-            companyValues={valuedValues(c.id).values}
+            companyValues={(await valuedValues(c.id)).values}
             initial={{ fields: { location: c.location ?? "", experienceLevel: "junior", employmentType: "full_time", workArrangement: "hybrid", salaryPeriod: "year" }, requirements: [{ kind: "skill", name: "", required: true }], overrides: {}, opportunities: [] }}
           />
         </>

@@ -1,5 +1,5 @@
 import "server-only";
-import { DatabaseSync } from "node:sqlite";
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import { SCHEMA_SQL } from "./schema";
@@ -8,67 +8,181 @@ import { seedDatabase } from "./seed";
 type Row = Record<string, unknown>;
 
 /**
- * Thin, typed wrapper around node:sqlite. All SQL uses bound parameters.
- * Swap this module for a Postgres client to move to Supabase.
+ * The app's only way to talk to the database. All SQL uses bound parameters
+ * (`?` placeholders, converted to Postgres `$1, $2, …`).
+ *
+ * Two drivers, one SQL dialect (PostgreSQL):
+ *  - DATABASE_URL set  → a pooled connection to Postgres, e.g. Supabase.
+ *  - otherwise         → PGlite, an in-process Postgres stored in data/pglite,
+ *                        so local development needs no set-up at all.
  */
 export interface Db {
-  all<T = Row>(sql: string, ...params: unknown[]): T[];
-  get<T = Row>(sql: string, ...params: unknown[]): T | undefined;
-  run(sql: string, ...params: unknown[]): { changes: number };
-  tx<T>(fn: () => T): T;
-  raw: DatabaseSync;
+  all<T = Row>(sql: string, ...params: unknown[]): Promise<T[]>;
+  get<T = Row>(sql: string, ...params: unknown[]): Promise<T | undefined>;
+  run(sql: string, ...params: unknown[]): Promise<{ changes: number }>;
+  /** Runs `fn` in a transaction. Queries made inside it (at any depth) join it. */
+  tx<T>(fn: () => Promise<T>): Promise<T>;
 }
 
-const globalForDb = globalThis as unknown as { __kindvaDb?: Db };
+interface Conn {
+  query(sql: string, params: unknown[]): Promise<{ rows: Row[]; changes: number }>;
+}
+interface Driver {
+  kind: "postgres" | "pglite";
+  base: Conn;
+  transaction<T>(fn: (c: Conn) => Promise<T>): Promise<T>;
+  exec(sql: string): Promise<void>;
+}
 
-function open(): Db {
-  const file = process.env.KINDVA_DB_PATH ?? path.join(process.cwd(), "data", "kindva.db");
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const raw = new DatabaseSync(file);
-  raw.exec(SCHEMA_SQL);
+/** Converts `?` placeholders to `$n`, leaving quoted strings and identifiers alone. */
+export function toPgPlaceholders(sql: string): string {
+  let out = "";
+  let n = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < sql.length; i++) {
+    const ch = sql[i];
+    if (quote) {
+      out += ch;
+      if (ch === quote) quote = null;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      out += ch;
+    } else if (ch === "?") {
+      out += `$${++n}`;
+    } else out += ch;
+  }
+  return out;
+}
 
-  const norm = (params: unknown[]) =>
-    params.map((p) => (p === undefined ? null : typeof p === "boolean" ? (p ? 1 : 0) : p)) as (string | number | null)[];
+const normParams = (params: unknown[]) =>
+  params.map((p) => (p === undefined ? null : typeof p === "boolean" ? (p ? 1 : 0) : p));
 
-  let depth = 0;
-  const db: Db = {
-    raw,
-    // node:sqlite returns null-prototype rows; copy them into plain objects so they
-    // can be passed safely to Client Components and serialised.
-    all: <T,>(sql: string, ...params: unknown[]) => raw.prepare(sql).all(...norm(params)).map((r) => ({ ...r })) as T[],
-    get: <T,>(sql: string, ...params: unknown[]) => {
-      const r = raw.prepare(sql).get(...norm(params));
-      return (r ? { ...r } : undefined) as T | undefined;
+/* ── Drivers ───────────────────────────────────────────────────────────── */
+
+async function postgresDriver(url: string): Promise<Driver> {
+  const pg = (await import("pg")).default;
+  // COUNT(*) and SUM() return bigint/numeric; the app expects plain numbers.
+  pg.types.setTypeParser(20, (v) => Number(v));
+  pg.types.setTypeParser(1700, (v) => Number(v));
+  // TLS is verified as configured in DATABASE_URL. For providers with their own
+  // CA (Supabase), put the CA certificate in DATABASE_SSL_CA. Verification is
+  // never switched off here.
+  const ca = process.env.DATABASE_SSL_CA?.replace(/\\n/g, "\n");
+  const parsed = new URL(url);
+  if (ca) {
+    // An sslmode in the URL would override the ssl option below; with a CA we
+    // always want full verification against it.
+    parsed.searchParams.delete("sslmode");
+    parsed.searchParams.delete("sslrootcert");
+  } else if (!/^(localhost|127\.0\.0\.1|::1|\[::1\])$/.test(parsed.hostname) && !parsed.searchParams.get("sslmode")) {
+    console.warn("KINDVA: DATABASE_URL points to a remote server without TLS. Set DATABASE_SSL_CA (see docs/SUPABASE.md).");
+  }
+  const pool = new pg.Pool({
+    connectionString: parsed.toString(),
+    max: Number(process.env.DATABASE_POOL_MAX ?? 5),
+    ...(ca ? { ssl: { ca, rejectUnauthorized: true } } : {}),
+  });
+  const wrap = (c: { query: (s: string, p: unknown[]) => Promise<{ rows: Row[]; rowCount: number | null }> }): Conn => ({
+    query: async (s, p) => {
+      const r = await c.query(s, p);
+      return { rows: r.rows, changes: r.rowCount ?? 0 };
     },
-    run: (sql, ...params) => {
-      const r = raw.prepare(sql).run(...norm(params));
-      return { changes: Number(r.changes) };
-    },
-    tx: (fn) => {
-      if (depth > 0) return fn();
-      depth++;
-      raw.exec("BEGIN");
+  });
+  return {
+    kind: "postgres",
+    base: wrap(pool),
+    exec: async (s) => void (await pool.query(s)),
+    transaction: async (fn) => {
+      const client = await pool.connect();
       try {
-        const out = fn();
-        raw.exec("COMMIT");
+        await client.query("BEGIN");
+        const out = await fn(wrap(client));
+        await client.query("COMMIT");
         return out;
       } catch (e) {
-        raw.exec("ROLLBACK");
+        await client.query("ROLLBACK").catch(() => {});
         throw e;
       } finally {
-        depth--;
+        client.release();
       }
     },
   };
-
-  const count = db.get<{ n: number }>("SELECT COUNT(*) AS n FROM users");
-  if (!count || count.n === 0) seedDatabase(db);
-  return db;
 }
 
+async function pgliteDriver(dir: string): Promise<Driver> {
+  const { PGlite } = await import("@electric-sql/pglite");
+  // ":memory:" (used by the unit tests) keeps the whole database in memory.
+  const inMemory = dir === ":memory:" || dir.startsWith("memory://");
+  if (!inMemory) fs.mkdirSync(dir, { recursive: true });
+  const parsers = { 20: (v: string) => Number(v), 1700: (v: string) => Number(v) };
+  const db = await PGlite.create(inMemory ? "memory://" : dir, { parsers });
+  type Q = { query: (s: string, p: unknown[]) => Promise<{ rows: unknown[]; affectedRows?: number }> };
+  const wrap = (c: Q): Conn => ({
+    query: async (s, p) => {
+      const r = await c.query(s, p);
+      return { rows: r.rows as Row[], changes: r.affectedRows ?? 0 };
+    },
+  });
+  return {
+    kind: "pglite",
+    base: wrap(db),
+    exec: async (s) => void (await db.exec(s)),
+    transaction: (fn) => db.transaction((tx) => fn(wrap(tx))),
+  };
+}
+
+/* ── Connection, schema and seed ───────────────────────────────────────── */
+
+const txConn = new AsyncLocalStorage<Conn>();
+const globalForDb = globalThis as unknown as { __kindvaDb?: Promise<Driver> };
+
+async function open(): Promise<Driver> {
+  const url = process.env.DATABASE_URL;
+  const driver = url
+    ? await postgresDriver(url)
+    : await pgliteDriver(process.env.KINDVA_DB_PATH ?? path.join(process.cwd(), "data", "pglite"));
+  // The schema is idempotent (CREATE … IF NOT EXISTS). On a managed database you
+  // can apply supabase/migrations/0001_init.sql yourself and set
+  // KINDVA_SKIP_SCHEMA=1 so the app never runs DDL.
+  if (process.env.KINDVA_SKIP_SCHEMA !== "1") await driver.exec(SCHEMA_SQL);
+  const { rows } = await driver.base.query("SELECT COUNT(*) AS n FROM users", []);
+  const empty = Number(rows[0]?.n ?? 0) === 0;
+  // Demo data is always seeded locally; on a real database only when asked.
+  const seed = driver.kind === "pglite" ? process.env.KINDVA_SEED_DEMO !== "0" : process.env.KINDVA_SEED_DEMO === "1";
+  if (empty && seed) await seedDatabase(makeDb(Promise.resolve(driver)));
+  return driver;
+}
+
+function makeDb(ready: Promise<Driver>): Db {
+  const query = async (sql: string, params: unknown[]) => {
+    const conn = txConn.getStore() ?? (await ready).base;
+    return conn.query(toPgPlaceholders(sql), normParams(params));
+  };
+  return {
+    all: async <T,>(sql: string, ...params: unknown[]) => (await query(sql, params)).rows.map((r) => ({ ...r })) as T[],
+    get: async <T,>(sql: string, ...params: unknown[]) => {
+      const r = (await query(sql, params)).rows[0];
+      return (r ? { ...r } : undefined) as T | undefined;
+    },
+    run: async (sql, ...params) => ({ changes: (await query(sql, params)).changes }),
+    tx: async (fn) => {
+      if (txConn.getStore()) return fn();
+      return (await ready).transaction((conn) => txConn.run(conn, fn));
+    },
+  };
+}
+
+let dbInstance: Db | undefined;
+
 export function getDb(): Db {
-  if (!globalForDb.__kindvaDb) globalForDb.__kindvaDb = open();
-  return globalForDb.__kindvaDb;
+  if (!globalForDb.__kindvaDb) {
+    globalForDb.__kindvaDb = open();
+    // If opening fails, allow a retry on the next request instead of caching the error.
+    globalForDb.__kindvaDb.catch(() => (globalForDb.__kindvaDb = undefined));
+    dbInstance = undefined;
+  }
+  dbInstance ??= makeDb(globalForDb.__kindvaDb);
+  return dbInstance;
 }
 
 export const id = () => crypto.randomUUID();

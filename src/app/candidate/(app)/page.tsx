@@ -16,10 +16,10 @@ export const metadata = { title: "Home" };
 
 export default async function CandidateHome() {
   const user = await requireCandidate();
-  const c = getFullCandidate(user.candidateId)!;
+  const c = (await getFullCandidate(user.candidateId))!;
   const completeness = profileCompleteness(c);
   const employed = c.profile.employment_status === "employed";
-  const matches = jobMatchesForCandidate(c);
+  const matches = await jobMatchesForCandidate(c);
   // Home shows practical, varied suggestions: skip roles whose employment type the
   // candidate didn't choose, and avoid repeating a role across the three rows.
   const practical = matches.filter((x) => !x.match.direct.practical.some((p) => p.key === "employment_type" && p.status === "mismatch"));
@@ -32,9 +32,9 @@ export default async function CandidateHome() {
     return out;
   };
   const cats = { direct: pick(all.direct), complementary: pick(all.complementary), development: pick(all.development) };
-  const apps = listApplicationsForCandidate(c.profile.id).filter((a) => a.status !== "withdrawn");
+  const apps = (await listApplicationsForCandidate(c.profile.id)).filter((a) => a.status !== "withdrawn");
   const period = new Date().toISOString().slice(0, 7);
-  const checkinDone = employed && !!getDb().get("SELECT 1 FROM checkins WHERE candidate_id = ? AND period = ?", c.profile.id, period);
+  const checkinDone = employed && !!await getDb().get("SELECT 1 FROM checkins WHERE candidate_id = ? AND period = ?", c.profile.id, period);
 
   const hello = new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening";
 

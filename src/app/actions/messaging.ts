@@ -19,7 +19,7 @@ function convPath(role: string, id: string) {
  */
 export async function sendMessageAction(_: FormState, form: FormData): Promise<FormState> {
   const user = await requireUser();
-  const conv = getConversation(user, String(form.get("conversationId") ?? ""));
+  const conv = await getConversation(user, String(form.get("conversationId") ?? ""));
   if (!conv) return { error: "Conversation not found." };
   const body = String(form.get("body") ?? "").trim();
   const file = form.get("attachment");
@@ -31,7 +31,7 @@ export async function sendMessageAction(_: FormState, form: FormData): Promise<F
   }
   if (!body && !attachment) return { error: "Write a message first." };
   if (body.length > 4000) return { error: "Messages can be at most 4,000 characters." };
-  postMessage(user, conv, body || `Shared a file: ${attachment!.name}`, "text", undefined, attachment);
+  await postMessage(user, conv, body || `Shared a file: ${attachment!.name}`, "text", undefined, attachment);
   revalidatePath(convPath(user.role, conv.id));
   return { ok: true };
 }
@@ -43,18 +43,18 @@ export async function respondInterviewAction(form: FormData) {
   const parsed = z.object({ messageId: z.string().min(1), response: z.enum(["accepted", "declined"]), note: z.string().trim().max(500).optional() }).safeParse(Object.fromEntries(form));
   if (!parsed.success) return;
   const db = getDb();
-  const msg = db.get<{ conversation_id: string; meta_json: string | null; kind: string }>("SELECT conversation_id, meta_json, kind FROM messages WHERE id = ?", parsed.data.messageId);
+  const msg = await db.get<{ conversation_id: string; meta_json: string | null; kind: string }>("SELECT conversation_id, meta_json, kind FROM messages WHERE id = ?", parsed.data.messageId);
   if (!msg || msg.kind !== "interview_invite") return;
-  const conv = getConversation(user, msg.conversation_id);
+  const conv = await getConversation(user, msg.conversation_id);
   if (!conv) return;
   const meta = JSON.parse(msg.meta_json ?? "{}") as { title?: string; status?: string };
   if (meta.status !== "pending") return;
-  db.run("UPDATE messages SET meta_json = ? WHERE id = ?", JSON.stringify({ ...meta, status: parsed.data.response }), parsed.data.messageId);
+  await db.run("UPDATE messages SET meta_json = ? WHERE id = ?", JSON.stringify({ ...meta, status: parsed.data.response }), parsed.data.messageId);
   const verb = parsed.data.response === "accepted" ? "Accepted" : "Declined";
-  postMessage(user, conv, `${verb}: ${meta.title ?? "interview"}${parsed.data.note ? `\n\n${parsed.data.note}` : ""}`, "interview_response", { inviteId: parsed.data.messageId, response: parsed.data.response });
+  await postMessage(user, conv, `${verb}: ${meta.title ?? "interview"}${parsed.data.note ? `\n\n${parsed.data.note}` : ""}`, "interview_response", { inviteId: parsed.data.messageId, response: parsed.data.response });
   if (conv.application_id && parsed.data.response === "accepted") {
-    const app = getApplication(conv.application_id);
-    if (app && ["submitted", "viewed", "in_review"].includes(app.status)) setStatus(app.id, "interview_requested", user.id);
+    const app = await getApplication(conv.application_id);
+    if (app && ["submitted", "viewed", "in_review"].includes(app.status)) await setStatus(app.id, "interview_requested", user.id);
   }
   revalidatePath(convPath(user.role, conv.id));
 }

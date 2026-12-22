@@ -7,7 +7,7 @@ import { ONBOARDING_STEPS } from "@/content/onboarding";
 
 export default async function OnboardingLayout({ children }: { children: React.ReactNode }) {
   const user = await requireCandidate();
-  const p = getCandidateRow(user.candidateId)!;
+  const p = (await getCandidateRow(user.candidateId))!;
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b border-line bg-ivory/90 backdrop-blur-md">

@@ -10,8 +10,8 @@ KINDVA runs entirely locally. **No external service is connected, and no API key
 | Email (verification, password reset, notifications) | **Simulated:** written to the demo outbox at `/dev/outbox`. | A transactional email provider called from the server, with its key in an environment variable. Respect the per-user notification preferences that already exist. |
 | Push notifications | Not built. In-app notifications work. | Web Push with VAPID keys, behind the same preferences. |
 | Feed images and video | **Designed compositions** rendered in code, with no stock photos and no real video. | Company-uploaded media in storage, with moderation. |
-| Authentication | Real, local: scrypt passwords, hashed session tokens, email verification and reset (emails go to the outbox). | Supabase Auth or another identity provider. The Postgres schema already references `auth.users`. |
-| Database | Real, local: SQLite (`node:sqlite`). | Postgres on Supabase: `supabase/migrations/0001_init.sql`, with row-level security. It is checked on PGlite but not yet run against a live project; see ARCHITECTURE.md. |
+| Authentication | Real, local: scrypt passwords, hashed session tokens, email verification and reset (emails go to the outbox). | Supabase Auth or another identity provider. The planned schema and policies are in `supabase/future/`. |
+| Database | **Real.** PostgreSQL: PGlite locally, Supabase or any Postgres via `DATABASE_URL`. | Follow docs/SUPABASE.md. Tested end to end against PostgreSQL 16, but not yet against a live Supabase project. |
 | Calendar for interview invitations | Invitations are messages with a date, duration and location, which the candidate accepts or declines. No calendar sync. | Generate `.ics` files or integrate a calendar API. |
 
 ## Rules for connecting anything
