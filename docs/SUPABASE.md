@@ -35,16 +35,18 @@ Create a file called `.env.local` in the project folder. It is git-ignored, so i
 
 ```bash
 DATABASE_URL=postgresql://postgres.<project-ref>:<password>@<pooler-host>:5432/postgres
-# The CA certificate you downloaded, as one line with \n for line breaks,
-# or the file's contents in your hosting provider's secret settings:
-DATABASE_SSL_CA="-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"
+# The CA certificate you downloaded (move the file into the KINDVA folder):
+DATABASE_SSL_CA_FILE=prod-ca-2021.crt
+# On a host without files, paste the certificate's text instead, with each
+# line break written as \n:
+# DATABASE_SSL_CA="-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----"
 # Load the demo accounts and data into the empty database (optional):
 KINDVA_SEED_DEMO=1
 # You applied the migration yourself in step 2, so the app needn't run DDL:
 KINDVA_SKIP_SCHEMA=1
 ```
 
-With `DATABASE_SSL_CA` set, KINDVA always uses an encrypted connection and checks the server's certificate against that CA. If the CA doesn't match, it refuses to connect. KINDVA never switches certificate checks off.
+With a certificate set (`DATABASE_SSL_CA_FILE` or `DATABASE_SSL_CA`), KINDVA always uses an encrypted connection and checks the server's certificate against that CA. If the CA doesn't match, it refuses to connect. KINDVA never switches certificate checks off.
 
 **Demo data on a public site:** the demo accounts share a published password (`kindva-demo`). That's fine for a demo deployment, but leave `KINDVA_SEED_DEMO` unset for anything holding real people's data.
 
@@ -60,8 +62,8 @@ Open the site and sign in. With `KINDVA_SEED_DEMO=1`, use `lena@kindva.demo` / `
 To run the automated checks against a **disposable** Supabase database (they create test data). The end-to-end suite deliberately ignores `DATABASE_URL` in `.env.local` and only uses `E2E_DATABASE_URL`:
 
 ```bash
-TEST_DATABASE_URL="<connection string>" DATABASE_SSL_CA="<CA>" npx vitest run src/server/__tests__/transactions.test.ts
-E2E_DATABASE_URL="<connection string>" DATABASE_SSL_CA="<CA>" npm run test:e2e
+TEST_DATABASE_URL="<connection string>" DATABASE_SSL_CA_FILE=prod-ca-2021.crt npx vitest run src/server/__tests__/transactions.test.ts
+E2E_DATABASE_URL="<connection string>" DATABASE_SSL_CA_FILE=prod-ca-2021.crt npm run test:e2e
 ```
 
 ## Changing the schema later
@@ -72,7 +74,7 @@ Edit `src/server/db/schema.ts`, then run `npm run db:migration` to regenerate `s
 
 | Message | Likely cause |
 | --- | --- |
-| `unable to verify the first certificate` / `self-signed certificate in certificate chain` | `DATABASE_SSL_CA` is missing, incomplete, or from a different project. Download it again from the database settings. |
+| `unable to verify the first certificate` / `self-signed certificate in certificate chain` | The certificate is missing, incomplete, or from a different project. Download it again from the database settings. |
 | `password authentication failed` | Wrong database password in `DATABASE_URL`, or the user name lacks the `.<project-ref>` suffix that pooler strings need. |
 | `ENETUNREACH` / timeouts on the direct connection | Your network has no IPv6; use a pooler string instead. |
-| Warning: `DATABASE_URL points to a remote server without TLS` | `DATABASE_SSL_CA` isn't set, so the connection may be unencrypted. Set it. |
+| Warning: `DATABASE_URL points to a remote server without TLS` | No certificate is set, so the connection may be unencrypted. Set `DATABASE_SSL_CA_FILE`. |

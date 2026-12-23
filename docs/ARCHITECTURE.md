@@ -67,7 +67,7 @@ e2e/                      Playwright journeys A–F
 
 `src/server/db/index.ts` is the only module that talks to the database. Every query uses bound parameters (`?`, converted to `$1, $2, …`). It has two drivers with one SQL dialect:
 
-- **`DATABASE_URL` set:** a connection pool to PostgreSQL through `pg` (Supabase, or any Postgres 15+). TLS is verified as configured in the connection string; a provider CA can be supplied in `DATABASE_SSL_CA`. Verification is never switched off in code.
+- **`DATABASE_URL` set:** a connection pool to PostgreSQL through `pg` (Supabase, or any Postgres 15+). TLS is verified as configured in the connection string; a provider CA can be supplied as a file (`DATABASE_SSL_CA_FILE`) or as text (`DATABASE_SSL_CA`). Verification is never switched off in code.
 - **Otherwise:** PGlite, a full Postgres compiled to WebAssembly that runs inside the Node process and stores data in `data/pglite`.
 
 Transactions use `db.tx(async () => …)`. Queries made anywhere inside the callback join the transaction automatically (through `AsyncLocalStorage`), nested calls join the outer one, and any error rolls back everything.

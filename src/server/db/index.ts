@@ -65,9 +65,14 @@ async function postgresDriver(url: string): Promise<Driver> {
   pg.types.setTypeParser(20, (v) => Number(v));
   pg.types.setTypeParser(1700, (v) => Number(v));
   // TLS is verified as configured in DATABASE_URL. For providers with their own
-  // CA (Supabase), put the CA certificate in DATABASE_SSL_CA. Verification is
+  // CA (Supabase), supply its CA certificate (see below). Verification is
   // never switched off here.
-  const ca = process.env.DATABASE_SSL_CA?.replace(/\\n/g, "\n");
+  // The CA can be given as a file path (DATABASE_SSL_CA_FILE, e.g. the
+  // prod-ca-2021.crt Supabase lets you download) or as text (DATABASE_SSL_CA).
+  const caFile = process.env.DATABASE_SSL_CA_FILE;
+  const ca = caFile
+    ? fs.readFileSync(path.resolve(process.cwd(), caFile), "utf8")
+    : process.env.DATABASE_SSL_CA?.replace(/\\n/g, "\n");
   const parsed = new URL(url);
   if (ca) {
     // An sslmode in the URL would override the ssl option below; with a CA we
@@ -75,7 +80,7 @@ async function postgresDriver(url: string): Promise<Driver> {
     parsed.searchParams.delete("sslmode");
     parsed.searchParams.delete("sslrootcert");
   } else if (!/^(localhost|127\.0\.0\.1|::1|\[::1\])$/.test(parsed.hostname) && !parsed.searchParams.get("sslmode")) {
-    console.warn("KINDVA: DATABASE_URL points to a remote server without TLS. Set DATABASE_SSL_CA (see docs/SUPABASE.md).");
+    console.warn("KINDVA: DATABASE_URL points to a remote server without TLS. Set DATABASE_SSL_CA_FILE (see docs/SUPABASE.md).");
   }
   const pool = new pg.Pool({
     connectionString: parsed.toString(),
